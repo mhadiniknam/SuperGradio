@@ -9,12 +9,18 @@ const InputNode = ({ id, data }) => {
     if (spaceId) {
       setLoading(true);
       data.onLoad(id, spaceId);
-      // The parent will handle the actual replacement, so we don't need to setLoading(false) here.
+      // The parent will handle the actual replacement or error state
     }
   };
 
+  // If the parent component passes an error, it means loading failed.
+  // We reset the loading state to allow the user to try again.
+  if (data.error && loading) {
+    setLoading(false);
+  }
+
   return (
-    <div className="input-node">
+    <div className={`input-node ${data.error ? 'error' : ''}`}>
       <Handle type="target" position={Position.Left} />
       <div className="input-node-header">
         <strong>Hugging Face Space</strong>
@@ -31,6 +37,7 @@ const InputNode = ({ id, data }) => {
         <button onClick={handleLoad} disabled={loading}>
           {loading ? 'Loading...' : 'Load'}
         </button>
+        {data.error && <div className="node-error-message">{data.error}</div>}
       </div>
       <Handle type="source" position={Position.Right} />
     </div>

@@ -22,15 +22,16 @@ const SliderInput = ({ id, label, props }) => {
 };
 
 // This component renders a single input row, including a target handle if applicable
-const InputRow = ({ input, isConnected, isConnectable }) => {
+const InputRow = ({ node_id, input, isConnected, isConnectable }) => {
   const { type, label, props = {} } = input;
-  const id = `input-${input.id}`;
+  // Create a globally unique ID for each input control
+  const controlId = `node-${node_id}-input-${input.id}`;
   const isPrimary = ['textbox', 'image', 'audio', 'video', 'file'].includes(type);
 
   if (isConnected) {
     return (
       <div className="custom-node-input-row connected">
-        {isPrimary && <Handle type="target" position={Position.Left} id={id} isConnectable={isConnectable} />}
+        {isPrimary && <Handle type="target" position={Position.Left} id={`input-${input.id}`} isConnectable={isConnectable} />}
         <label>{label}</label>
         <span>Connected via edge</span>
       </div>
@@ -40,21 +41,21 @@ const InputRow = ({ input, isConnected, isConnectable }) => {
   const renderControl = () => {
     switch (type) {
       case 'textbox':
-        return <textarea id={id} rows={3} defaultValue={props.value || ''} />;
+        return <textarea id={controlId} rows={3} defaultValue={props.value || ''} />;
       case 'number':
-        return <input id={id} type="number" defaultValue={props.value || 0} />;
+        return <input id={controlId} type="number" defaultValue={props.value || 0} />;
       case 'slider':
-        return <SliderInput id={id} label={label} props={props} />;
+        return <SliderInput id={controlId} label={label} props={props} />;
       case 'checkbox':
         return (
           <div className="checkbox-wrapper">
-            <input id={id} type="checkbox" defaultChecked={props.value || false} />
-            <label htmlFor={id}>{label}</label>
+            <input id={controlId} type="checkbox" defaultChecked={props.value || false} />
+            <label htmlFor={controlId}>{label}</label>
           </div>
         );
       case 'dropdown':
         return (
-          <select id={id} defaultValue={props.value}>
+          <select id={controlId} defaultValue={props.value}>
             {props.choices?.map((choice, index) => (
               <option key={index} value={choice}>{choice}</option>
             ))}
@@ -66,7 +67,7 @@ const InputRow = ({ input, isConnected, isConnectable }) => {
       case 'file':
         return (
           <div className="file-input-wrapper">
-            <input id={id} type="file" />
+            <input id={controlId} type="file" />
             <button>Upload</button>
           </div>
         );
@@ -77,8 +78,8 @@ const InputRow = ({ input, isConnected, isConnectable }) => {
 
   return (
     <div className="custom-node-input-row">
-      {isPrimary && <Handle type="target" position={Position.Left} id={id} isConnectable={isConnectable} />}
-      {type !== 'checkbox' && <label htmlFor={id}>{label}</label>}
+      {isPrimary && <Handle type="target" position={Position.Left} id={`input-${input.id}`} isConnectable={isConnectable} />}
+      {type !== 'checkbox' && <label htmlFor={controlId}>{label}</label>}
       {renderControl()}
     </div>
   );
@@ -93,7 +94,7 @@ const CustomNode = ({ id, data, isConnectable }) => {
   const advancedInputs = data.inputs?.filter(input => !primaryTypes.includes(input.type));
 
   return (
-    <div className="custom-node">
+    <div className={`custom-node ${data.status || ''}`}>
       <div className="custom-node-header">
         <strong>{data.label}</strong>
         <p>/{data.apiName}</p>
@@ -105,6 +106,7 @@ const CustomNode = ({ id, data, isConnectable }) => {
           {primaryInputs?.map(input => (
             <InputRow 
               key={`input-${input.id}`}
+              node_id={id}
               input={input} 
               isConnected={data.connections?.targets?.includes(String(input.id))}
               isConnectable={isConnectable}
@@ -124,6 +126,7 @@ const CustomNode = ({ id, data, isConnectable }) => {
                   {advancedInputs.map(input => (
                      <InputRow 
                         key={`input-${input.id}`}
+                        node_id={id}
                         input={input} 
                         isConnected={data.connections?.targets?.includes(String(input.id))}
                         isConnectable={isConnectable}
