@@ -1,6 +1,25 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Handle, Position } from 'reactflow';
 import './CustomNode.css';
+
+// A dedicated component for the slider to manage its own state
+const SliderInput = ({ id, label, props }) => {
+  const [value, setValue] = useState(props.value || props.minimum);
+
+  return (
+    <div className="custom-node-input-row">
+      <label htmlFor={id}>{label} ({value})</label>
+      <input
+        id={id}
+        type="range"
+        min={props.minimum || 0}
+        max={props.maximum || 100}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+      />
+    </div>
+  );
+};
 
 const renderInput = (input) => {
   const { type, label, props = {} } = input;
@@ -11,7 +30,7 @@ const renderInput = (input) => {
       return (
         <div key={id} className="custom-node-input-row">
           <label htmlFor={id}>{label}</label>
-          <textarea id={id} rows={2} defaultValue={props.value || ''} />
+          <textarea id={id} rows={3} defaultValue={props.value || ''} />
         </div>
       );
     case 'number':
@@ -22,18 +41,8 @@ const renderInput = (input) => {
         </div>
       );
     case 'slider':
-      return (
-        <div key={id} className="custom-node-input-row">
-          <label htmlFor={id}>{label} ({props.value || props.minimum})</label>
-          <input
-            id={id}
-            type="range"
-            min={props.minimum || 0}
-            max={props.maximum || 100}
-            defaultValue={props.value || props.minimum}
-          />
-        </div>
-      );
+      // Use the new stateful component for sliders
+      return <SliderInput key={id} id={id} label={label} props={props} />;
     case 'checkbox':
       return (
         <div key={id} className="custom-node-input-row checkbox">
@@ -61,7 +70,10 @@ const renderInput = (input) => {
       return (
         <div key={id} className="custom-node-input-row">
           <label htmlFor={id}>{label} ({type})</label>
-          <input id={id} type="file" />
+          <div className="file-input-wrapper">
+            <input id={id} type="file" />
+            <button>Upload</button>
+          </div>
         </div>
       );
     default:
@@ -75,6 +87,12 @@ const renderInput = (input) => {
 };
 
 const CustomNode = ({ data }) => {
+  const [isAdvancedVisible, setAdvancedVisible] = useState(false);
+
+  const primaryTypes = ['textbox', 'image', 'audio', 'video', 'file'];
+  const primaryInputs = data.inputs?.filter(input => primaryTypes.includes(input.type));
+  const advancedInputs = data.inputs?.filter(input => !primaryTypes.includes(input.type));
+
   return (
     <div className="custom-node">
       <Handle type="target" position={Position.Top} />
@@ -83,7 +101,23 @@ const CustomNode = ({ data }) => {
         <p>/{data.apiName}</p>
       </div>
       <div className="custom-node-content">
-        {data.inputs?.map(renderInput)}
+        {primaryInputs?.map(renderInput)}
+        
+        {advancedInputs && advancedInputs.length > 0 && (
+          <div className="advanced-settings">
+            <button 
+              className="advanced-settings-toggle" 
+              onClick={() => setAdvancedVisible(!isAdvancedVisible)}
+            >
+              {isAdvancedVisible ? '▼' : '►'} Advanced Settings
+            </button>
+            {isAdvancedVisible && (
+              <div className="advanced-settings-content">
+                {advancedInputs.map(renderInput)}
+              </div>
+            )}
+          </div>
+        )}
       </div>
       <Handle type="source" position={Position.Bottom} />
     </div>
