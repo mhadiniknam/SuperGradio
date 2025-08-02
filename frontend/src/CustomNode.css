@@ -1,0 +1,78 @@
+.custom-node {
+  border: 1px solid #777;
+  border-radius: 8px;
+  background: #f9f9f9;
+  width: 300px;
+  box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+}
+
+.custom-node-header {
+  background: #e0e0e0;
+  padding: 10px;
+  border-top-left-radius: 7px;
+  border-top-right-radius: 7px;
+  border-bottom: 1px solid #ccc;
+}
+
+.custom-node-header strong {
+  font-size: 14px;
+  display: block;
+}
+
+.custom-node-header p {
+  font-family: monospace;
+  font-size: 12px;
+  color: #333;
+  margin: 4px 0 0;
+}
+
+.custom-node-content {
+  padding: 10px;
+}
+
+.custom-node-input-row {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 10px;
+}
+
+.custom-node-input-row:last-child {
+  margin-bottom: 0;
+}
+
+.custom-node-input-row label {
+  font-size: 12px;
+  margin-bottom: 4px;
+  font-weight: bold;
+  color: #555;
+}
+
+.custom-node-input-row input[type="text"],
+.custom-node-input-row input[type="number"],
+.custom-node-input-row textarea,
+.custom-node-input-row select {
+  width: 100%;
+  padding: 6px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  box-sizing: border-box;
+  font-size: 12px;
+}
+
+.custom-node-input-row input[type="range"] {
+  width: 100%;
+}
+
+.custom-node-input-row.checkbox {
+  flex-direction: row;
+  align-items: center;
+}
+
+.custom-node-input-row.checkbox input {
+  margin-right: 8px;
+}
+
+.custom-node-input-row.checkbox label {
+  margin-bottom: 0;
+  font-weight: normal;
+}

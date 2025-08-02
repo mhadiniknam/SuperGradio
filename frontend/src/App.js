@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import ReactFlow, {
   MiniMap,
@@ -8,8 +8,10 @@ import ReactFlow, {
   useEdgesState,
   addEdge,
 } from 'reactflow';
+import CustomNode from './CustomNode';
 
 import 'reactflow/dist/style.css';
+import './CustomNode.css';
 
 const initialNodes = [];
 const initialEdges = [];
@@ -19,6 +21,8 @@ function App() {
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
   const [spaceId, setSpaceId] = useState('');
   const [error, setError] = useState(null);
+
+  const nodeTypes = useMemo(() => ({ custom: CustomNode }), []);
 
   const onConnect = useCallback(
     (params) => setEdges((eds) => addEdge(params, eds)),
@@ -30,23 +34,28 @@ function App() {
       setError('Please enter a Hugging Face Space ID');
       return;
     }
-    setError(null); // Clear previous errors
+    setError(null);
     try {
       const response = await axios.get(`http://localhost:8000/api/space/?space_id=${spaceId}`);
       const { endpoints } = response.data;
       
-      // For simplicity, we'll just use the first priority endpoint
       const priorityEndpoint = endpoints.find(e => e.category === 'priority') || endpoints[0];
 
       if (priorityEndpoint) {
         const newNode = {
           id: `node-${Date.now()}`,
-          type: 'default',
-          data: { label: `${spaceId}
-(${priorityEndpoint.api_name})` },
+          type: 'custom', // Use the custom node type
+          data: {
+            label: spaceId,
+            apiName: priorityEndpoint.api_name,
+            inputs: priorityEndpoint.inputs,
+            outputs: priorityEndpoint.outputs,
+          },
           position: { x: 250, y: 5 },
         };
         setNodes([newNode]);
+      } else {
+        setError("No usable API endpoints found for this space.");
       }
 
     } catch (err) {
@@ -80,6 +89,7 @@ function App() {
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
+        nodeTypes={nodeTypes} // Register the custom node
       >
         <Controls />
         <MiniMap />
