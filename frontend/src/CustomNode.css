@@ -2,7 +2,7 @@
   border: 1px solid #777;
   border-radius: 8px;
   background: #f9f9f9;
-  width: 300px;
+  width: 350px;
   box-shadow: 0 4px 8px rgba(0,0,0,0.1);
 }
 
@@ -27,24 +27,93 @@
 }
 
 .custom-node-content {
-  padding: 10px;
+  padding: 0;
 }
 
-.custom-node-input-row {
+.custom-node-section {
+  padding: 10px;
+  border-bottom: 1px solid #eee;
+  position: relative;
+}
+
+.custom-node-section:last-child {
+  border-bottom: none;
+}
+
+.custom-node-section-title {
+  font-weight: bold;
+  font-size: 11px;
+  color: #888;
+  text-transform: uppercase;
+  margin-bottom: 10px;
+}
+
+.custom-node-input-row, .custom-node-output-row {
+  position: relative;
   display: flex;
   flex-direction: column;
   margin-bottom: 12px;
+  padding-left: 15px; /* Make space for handles */
+  padding-right: 15px; /* Make space for handles */
 }
 
-.custom-node-input-row:last-child {
+.custom-node-input-row:last-child, .custom-node-output-row:last-child {
   margin-bottom: 0;
 }
 
-.custom-node-input-row label {
+.custom-node-input-row .react-flow__handle,
+.custom-node-output-row .react-flow__handle {
+  width: 8px;
+  height: 8px;
+  top: 50%; /* Vertically center on the row */
+  transform: translateY(-50%);
+}
+
+.custom-node-input-row .react-flow__handle-left {
+  left: -4px;
+}
+
+.custom-node-output-row .react-flow__handle-right {
+  right: -4px;
+}
+
+.custom-node-input-row label, .custom-node-output-row label {
   font-size: 12px;
   margin-bottom: 5px;
   font-weight: bold;
   color: #555;
+}
+
+.custom-node-input-row.connected {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+.custom-node-input-row.connected label {
+  color: #999;
+  margin-bottom: 0;
+}
+
+.custom-node-input-row.connected span {
+  font-size: 12px;
+  color: #007bff;
+  background-color: #e7f3ff;
+  padding: 8px;
+  border-radius: 4px;
+  border: 1px solid #b3d7ff;
+  margin-top: 5px;
+}
+
+.custom-node-output-row {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.custom-node-output-row label {
+  margin-bottom: 0;
 }
 
 .custom-node-input-row input[type="text"],
@@ -63,16 +132,17 @@
   width: 100%;
 }
 
-.custom-node-input-row.checkbox {
+.checkbox-wrapper {
+  display: flex;
   flex-direction: row;
   align-items: center;
 }
 
-.custom-node-input-row.checkbox input {
+.checkbox-wrapper input {
   margin-right: 8px;
 }
 
-.custom-node-input-row.checkbox label {
+.checkbox-wrapper label {
   margin-bottom: 0;
   font-weight: normal;
 }

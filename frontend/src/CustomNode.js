@@ -21,72 +21,71 @@ const SliderInput = ({ id, label, props }) => {
   );
 };
 
-const renderInput = (input) => {
+// This component renders a single input row, including a target handle if applicable
+const InputRow = ({ input, isConnected, isConnectable }) => {
   const { type, label, props = {} } = input;
   const id = `input-${input.id}`;
+  const isPrimary = ['textbox', 'image', 'audio', 'video', 'file'].includes(type);
 
-  switch (type) {
-    case 'textbox':
-      return (
-        <div key={id} className="custom-node-input-row">
-          <label htmlFor={id}>{label}</label>
-          <textarea id={id} rows={3} defaultValue={props.value || ''} />
-        </div>
-      );
-    case 'number':
-      return (
-        <div key={id} className="custom-node-input-row">
-          <label htmlFor={id}>{label}</label>
-          <input id={id} type="number" defaultValue={props.value || 0} />
-        </div>
-      );
-    case 'slider':
-      // Use the new stateful component for sliders
-      return <SliderInput key={id} id={id} label={label} props={props} />;
-    case 'checkbox':
-      return (
-        <div key={id} className="custom-node-input-row checkbox">
-          <input id={id} type="checkbox" defaultChecked={props.value || false} />
-          <label htmlFor={id}>{label}</label>
-        </div>
-      );
-    case 'dropdown':
-      return (
-        <div key={id} className="custom-node-input-row">
-          <label htmlFor={id}>{label}</label>
+  if (isConnected) {
+    return (
+      <div className="custom-node-input-row connected">
+        {isPrimary && <Handle type="target" position={Position.Left} id={id} isConnectable={isConnectable} />}
+        <label>{label}</label>
+        <span>Connected via edge</span>
+      </div>
+    );
+  }
+
+  const renderControl = () => {
+    switch (type) {
+      case 'textbox':
+        return <textarea id={id} rows={3} defaultValue={props.value || ''} />;
+      case 'number':
+        return <input id={id} type="number" defaultValue={props.value || 0} />;
+      case 'slider':
+        return <SliderInput id={id} label={label} props={props} />;
+      case 'checkbox':
+        return (
+          <div className="checkbox-wrapper">
+            <input id={id} type="checkbox" defaultChecked={props.value || false} />
+            <label htmlFor={id}>{label}</label>
+          </div>
+        );
+      case 'dropdown':
+        return (
           <select id={id} defaultValue={props.value}>
             {props.choices?.map((choice, index) => (
-              <option key={index} value={choice}>
-                {choice}
-              </option>
+              <option key={index} value={choice}>{choice}</option>
             ))}
           </select>
-        </div>
-      );
-    case 'image':
-    case 'audio':
-    case 'video':
-    case 'file':
-      return (
-        <div key={id} className="custom-node-input-row">
-          <label htmlFor={id}>{label} ({type})</label>
+        );
+      case 'image':
+      case 'audio':
+      case 'video':
+      case 'file':
+        return (
           <div className="file-input-wrapper">
             <input id={id} type="file" />
             <button>Upload</button>
           </div>
-        </div>
-      );
-    default:
-      return (
-        <div key={id} className="custom-node-input-row">
-          <label>{label} ({type})</label>
-          <span>Unsupported type</span>
-        </div>
-      );
-  }
+        );
+      default:
+        return <span>Unsupported type: {type}</span>;
+    }
+  };
+
+  return (
+    <div className="custom-node-input-row">
+      {isPrimary && <Handle type="target" position={Position.Left} id={id} isConnectable={isConnectable} />}
+      {type !== 'checkbox' && <label htmlFor={id}>{label}</label>}
+      {renderControl()}
+    </div>
+  );
 };
 
-const CustomNode = ({ data }) => {
+
+const CustomNode = ({ id, data, isConnectable }) => {
   const [isAdvancedVisible, setAdvancedVisible] = useState(false);
 
   const primaryTypes = ['textbox', 'image', 'audio', 'video', 'file'];
@@ -95,31 +94,64 @@ const CustomNode = ({ data }) => {
 
   return (
     <div className="custom-node">
-      <Handle type="target" position={Position.Top} />
       <div className="custom-node-header">
         <strong>{data.label}</strong>
         <p>/{data.apiName}</p>
       </div>
+      
       <div className="custom-node-content">
-        {primaryInputs?.map(renderInput)}
-        
-        {advancedInputs && advancedInputs.length > 0 && (
-          <div className="advanced-settings">
-            <button 
-              className="advanced-settings-toggle" 
-              onClick={() => setAdvancedVisible(!isAdvancedVisible)}
-            >
-              {isAdvancedVisible ? '▼' : '►'} Advanced Settings
-            </button>
-            {isAdvancedVisible && (
-              <div className="advanced-settings-content">
-                {advancedInputs.map(renderInput)}
+        <div className="custom-node-section">
+          <div className="custom-node-section-title">Inputs</div>
+          {primaryInputs?.map(input => (
+            <InputRow 
+              key={`input-${input.id}`}
+              input={input} 
+              isConnected={data.connections?.targets?.includes(String(input.id))}
+              isConnectable={isConnectable}
+            />
+          ))}
+          
+          {advancedInputs && advancedInputs.length > 0 && (
+            <div className="advanced-settings">
+              <button 
+                className="advanced-settings-toggle" 
+                onClick={() => setAdvancedVisible(!isAdvancedVisible)}
+              >
+                {isAdvancedVisible ? '▼' : '►'} Advanced Settings
+              </button>
+              {isAdvancedVisible && (
+                <div className="advanced-settings-content">
+                  {advancedInputs.map(input => (
+                     <InputRow 
+                        key={`input-${input.id}`}
+                        input={input} 
+                        isConnected={data.connections?.targets?.includes(String(input.id))}
+                        isConnectable={isConnectable}
+                      />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {data.outputs && data.outputs.length > 0 && (
+          <div className="custom-node-section">
+            <div className="custom-node-section-title">Outputs</div>
+            {data.outputs.map(output => (
+              <div key={`output-${output.id}`} className="custom-node-output-row">
+                <label>{output.label} ({output.type})</label>
+                <Handle
+                  type="source"
+                  position={Position.Right}
+                  id={`output-${output.id}`}
+                  isConnectable={isConnectable}
+                />
               </div>
-            )}
+            ))}
           </div>
         )}
       </div>
-      <Handle type="source" position={Position.Bottom} />
     </div>
   );
 };
