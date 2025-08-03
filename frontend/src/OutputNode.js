@@ -5,9 +5,16 @@ import './OutputNode.css';
 const OutputNode = ({ data, isConnectable }) => {
   const { connectedType, label, result } = data;
 
+  // Log the props received by the component for debugging
+  console.log(`[OutputNode: ${label}] Received data:`, data);
+
   const renderContent = () => {
-    // If there's no result yet, show the placeholder based on connection type
-    if (!result) {
+    // Use a more robust check for the existence of a result.
+    // Checks for null, undefined. Allows 0, false, and empty strings to be displayed.
+    const hasResult = result !== null && result !== undefined;
+
+    if (!hasResult) {
+      console.log(`[OutputNode: ${label}] No result found. Rendering placeholder.`);
       switch (connectedType) {
         case 'textbox':
           return <div className="output-content placeholder"><p>Text output will appear here.</p></div>;
@@ -22,24 +29,47 @@ const OutputNode = ({ data, isConnectable }) => {
       }
     }
 
-    // If we have a result, render it
+    console.log(`[OutputNode: ${label}] Result found. Rendering content for type: ${connectedType}`);
+    
+    // --- Robust Result Rendering ---
+    let content;
+    if (typeof result === 'object' && result !== null) {
+      // If the result is an object or array, display it as a formatted JSON string.
+      // This prevents React from crashing on "Objects are not valid as a React child".
+      content = <pre>{JSON.stringify(result, null, 2)}</pre>;
+    } else {
+      // Otherwise, display the primitive value directly.
+      content = <p>{String(result)}</p>;
+    }
+
     switch (connectedType) {
       case 'textbox':
-        return <div className="output-content text-output"><p>{result}</p></div>;
+      case 'markdown': // Handle markdown as text for now
+      case 'json':
+        return <div className="output-content text-output">{content}</div>;
+      
       case 'image':
-        // Assuming the result is a URL to the image
-        return <div className="output-content image-output"><img src={result} alt="Generated" /></div>;
+        // Gradio can return image as a URL string or an object with a URL.
+        const imageUrl = typeof result === 'object' ? result.url : result;
+        return <div className="output-content image-output"><img src={imageUrl} alt="Generated" style={{ maxWidth: '100%', maxHeight: '100%' }} /></div>;
+
       case 'audio':
       case 'video':
       case 'file':
-         // Assuming the result is a URL to the file
+        // Gradio can return file as a URL string or an object with a URL.
+        const fileUrl = typeof result === 'object' ? result.url : result;
         return (
           <div className="output-content audio-output">
-            <audio controls src={result} style={{ width: '100%' }} />
+            <p>File output:</p>
+            <a href={fileUrl} target="_blank" rel="noopener noreferrer">{fileUrl}</a>
+            {connectedType === 'audio' && <audio controls src={fileUrl} style={{ width: '100%', marginTop: '10px' }} />}
+            {connectedType === 'video' && <video controls src={fileUrl} style={{ width: '100%', marginTop: '10px' }} />}
           </div>
         );
+
       default:
-        return <div className="output-content placeholder"><p>Cannot display result of type: {connectedType}</p></div>;
+        console.log(`[OutputNode: ${label}] Cannot determine how to render type '${connectedType}'. Displaying raw data.`);
+        return <div className="output-content text-output">{content}</div>;
     }
   };
 

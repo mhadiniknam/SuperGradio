@@ -138,18 +138,26 @@ function App() {
 
   const getSpaceDetails = async (nodeIdToReplace, spaceId) => {
     setError(null);
+    console.log(`[getSpaceDetails] Starting fetch for spaceId: ${spaceId}`);
     setNodes(nds => nds.map(n => n.id === nodeIdToReplace ? { ...n, data: { ...n.data, error: null } } : n));
 
     try {
       const response = await axios.get(`http://localhost:8000/api/space/?space_id=${spaceId}`);
+      console.log('[getSpaceDetails] Received response from backend:', response);
+
       const { endpoints } = response.data;
+      console.log('[getSpaceDetails] Extracted endpoints:', endpoints);
       
       const priorityEndpoint = endpoints.find(e => e.category === 'priority') || endpoints[0];
+      console.log('[getSpaceDetails] Selected priority endpoint:', priorityEndpoint);
 
       if (priorityEndpoint) {
+        const originalNode = nodes.find(n => n.id === nodeIdToReplace);
+
         const loadedNode = {
           id: nodeIdToReplace,
           type: 'custom',
+          position: originalNode?.position || { x: 100, y: 100 }, // Preserve position
           data: {
             label: spaceId,
             apiName: priorityEndpoint.api_name,
@@ -159,17 +167,20 @@ function App() {
           },
         };
         
+        console.log('[getSpaceDetails] Replacing input node with new custom node:', loadedNode);
         setNodes((nds) => 
-          nds.map((node) => (node.id === nodeIdToReplace ? { ...node, ...loadedNode } : node))
+          nds.map((node) => (node.id === nodeIdToReplace ? loadedNode : node))
         );
+        console.log('[getSpaceDetails] Node replacement complete.');
 
       } else {
+        console.error("[getSpaceDetails] No usable API endpoints found.");
         throw new Error("No usable API endpoints found for this space.");
       }
 
     } catch (err) {
       const errorMessage = err.response?.data?.error || err.message || 'Failed to fetch space details.';
-      console.error('Error fetching space details:', err);
+      console.error('[getSpaceDetails] Error caught:', err);
       setError(errorMessage);
       setNodes(nds => nds.map(n => n.id === nodeIdToReplace ? { ...n, data: { ...n.data, error: errorMessage, onLoad: getSpaceDetails } } : n));
     }
@@ -232,7 +243,7 @@ function App() {
               if (!element) return null;
               return element.type === 'checkbox' ? element.checked : element.value;
             }
-          });
+          }).filter(input => input !== null);
 
           const response = await axios.post('http://localhost:8000/api/predict/', {
             space_id: node.data.label,
@@ -243,7 +254,7 @@ function App() {
           if (response.data.error) throw new Error(response.data.error);
           
           executionResults.set(node.id, response.data.result);
-          setNodes(nds => nds.map(n => n.id === node.id ? { ...n, data: { ...n.data, status: 'success' } } : n));
+          setNodes(nds => nds.map(n => n.id === node.id ? { ...n, data: { ...n.data, status: 'success', result: response.data.result } } : n));
 
         } else if (node.type === 'outputNode') {
            const incomingEdge = edges.find(e => e.target === node.id);
@@ -257,7 +268,7 @@ function App() {
         }
       } catch (e) {
         setError(`Error at node ${node.data.label || node.id}: ${e.message}`);
-        setNodes(nds => nds.map(n => n.id === node.id ? { ...n, data: { ...n.data, status: 'error' } } : n));
+        setNodes(nds => nds.map(n => n.id === node.id ? { ...n, data: { ...n.data, status: 'error', error: e.message } } : n));
         return;
       }
     }

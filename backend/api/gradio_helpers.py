@@ -28,7 +28,9 @@ def get_space_details(space_id: str):
         
         endpoints_data = []
         for endpoint in named_endpoints:
-            api_name = endpoint.get('api_name', '').strip('/')
+            api_name = endpoint.get('api_name', '')
+            if not api_name.startswith('/'):
+                api_name = '/' + api_name
             
             category = "other"
             if any(p_name in api_name.lower() for p_name in priority_names):
