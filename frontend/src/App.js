@@ -195,82 +195,115 @@ function App() {
     );
   };
 
+  const pollForResult = async (nodeId, jobId, executionResults, nodesMap) => {
+    const poll = async () => {
+      try {
+        const response = await axios.get(`http://localhost:8000/api/result/${jobId}`);
+        
+        if (response.data.status === 'processing') {
+          setTimeout(poll, 2000); // Poll every 2 seconds
+        } else if (response.data.status === 'completed') {
+          executionResults.set(nodeId, response.data.result);
+          setNodes(nds => nds.map(n => n.id === nodeId ? { ...n, data: { ...n.data, status: 'success', result: response.data.result } } : n));
+          
+          // Trigger next nodes
+          await processNextNodes(nodeId, executionResults, nodesMap);
+        } else if (response.data.status === 'error') {
+          throw new Error(response.data.error);
+        }
+      } catch (e) {
+        setError(`Error polling for node ${nodeId}: ${e.message}`);
+        setNodes(nds => nds.map(n => n.id === nodeId ? { ...n, data: { ...n.data, status: 'error', error: e.message } } : n));
+      }
+    };
+    poll();
+  };
+
+  const processNextNodes = async (currentNodeId, executionResults, nodesMap) => {
+    const adj = new Map(nodes.map(n => [n.id, []]));
+    for (const edge of edges) {
+      adj.get(edge.source).push(edge.target);
+    }
+
+    const nextNodeIds = adj.get(currentNodeId) || [];
+    for (const nextNodeId of nextNodeIds) {
+      const nextNode = nodesMap.get(nextNodeId);
+      await executeNode(nextNode, executionResults, nodesMap);
+    }
+  };
+
+  const executeNode = async (node, executionResults, nodesMap) => {
+    if (!node || executionResults.has(node.id)) return;
+
+    setNodes(nds => nds.map(n => n.id === node.id ? { ...n, data: { ...n.data, status: 'running' } } : n));
+
+    try {
+      if (node.type === 'custom') {
+        const apiInputs = node.data.inputs.map(input => {
+          const incomingEdge = edges.find(e => e.target === node.id && e.targetHandle === `input-${input.id}`);
+          if (incomingEdge) {
+            const sourceNode = nodesMap.get(incomingEdge.source);
+            const sourceResult = executionResults.get(incomingEdge.source);
+            const outputIndex = sourceNode.data.outputs.findIndex(o => `output-${o.id}` === incomingEdge.sourceHandle);
+            return Array.isArray(sourceResult) ? sourceResult[outputIndex] : sourceResult;
+          } else {
+            const controlId = `node-${node.id}-input-${input.id}`;
+            const element = document.getElementById(controlId);
+            if (!element) return null;
+            return element.type === 'checkbox' ? element.checked : element.value;
+          }
+        }).filter(input => input !== null);
+
+        const response = await axios.post('http://localhost:8000/api/predict/', {
+          space_id: node.data.label,
+          api_name: node.data.apiName,
+          inputs: apiInputs,
+        });
+
+        if (response.data.error) throw new Error(response.data.error);
+
+        if (response.data.job_id) {
+          setNodes(nds => nds.map(n => n.id === node.id ? { ...n, data: { ...n.data, status: 'polling' } } : n));
+          await pollForResult(node.id, response.data.job_id, executionResults, nodesMap);
+        } else {
+          executionResults.set(node.id, response.data.result);
+          setNodes(nds => nds.map(n => n.id === node.id ? { ...n, data: { ...n.data, status: 'success', result: response.data.result } } : n));
+          await processNextNodes(node.id, executionResults, nodesMap);
+        }
+
+      } else if (node.type === 'outputNode') {
+         const incomingEdge = edges.find(e => e.target === node.id);
+         if (incomingEdge) {
+           const finalResult = executionResults.get(incomingEdge.source);
+           const sourceNode = nodesMap.get(incomingEdge.source);
+           const outputIndex = sourceNode.data.outputs.findIndex(o => `output-${o.id}` === incomingEdge.sourceHandle);
+           const displayResult = Array.isArray(finalResult) ? finalResult[outputIndex] : finalResult;
+           setNodes(nds => nds.map(n => n.id === node.id ? { ...n, data: { ...n.data, status: 'success', result: displayResult } } : n));
+         }
+         await processNextNodes(node.id, executionResults, nodesMap);
+      }
+    } catch (e) {
+      setError(`Error at node ${node.data.label || node.id}: ${e.message}`);
+      setNodes(nds => nds.map(n => n.id === node.id ? { ...n, data: { ...n.data, status: 'error', error: e.message } } : n));
+    }
+  };
+
   const handleRun = async () => {
     resetNodeStatuses();
     setError(null);
 
     const nodesMap = new Map(nodes.map(n => [n.id, n]));
-    const adj = new Map(nodes.map(n => [n.id, []]));
     const inDegree = new Map(nodes.map(n => [n.id, 0]));
 
     for (const edge of edges) {
-      adj.get(edge.source).push(edge.target);
       inDegree.set(edge.target, (inDegree.get(edge.target) || 0) + 1);
     }
 
-    const queue = nodes.filter(n => inDegree.get(n.id) === 0);
-    const sortedNodes = [];
-    while (queue.length > 0) {
-      const u = queue.shift();
-      sortedNodes.push(u);
-      for (const v_id of adj.get(u.id)) {
-        inDegree.set(v_id, inDegree.get(v_id) - 1);
-        if (inDegree.get(v_id) === 0) {
-          queue.push(nodesMap.get(v_id));
-        }
-      }
-    }
-
     const executionResults = new Map();
+    const initialNodes = nodes.filter(n => inDegree.get(n.id) === 0);
 
-    for (const node of sortedNodes) {
-      if (node.type === 'runNode') continue;
-
-      setNodes(nds => nds.map(n => n.id === node.id ? { ...n, data: { ...n.data, status: 'running' } } : n));
-
-      try {
-        if (node.type === 'custom') {
-          const apiInputs = node.data.inputs.map(input => {
-            const incomingEdge = edges.find(e => e.target === node.id && e.targetHandle === `input-${input.id}`);
-            if (incomingEdge) {
-              const sourceNode = nodesMap.get(incomingEdge.source);
-              const sourceResult = executionResults.get(incomingEdge.source);
-              const outputIndex = sourceNode.data.outputs.findIndex(o => `output-${o.id}` === incomingEdge.sourceHandle);
-              return Array.isArray(sourceResult) ? sourceResult[outputIndex] : sourceResult;
-            } else {
-              const controlId = `node-${node.id}-input-${input.id}`;
-              const element = document.getElementById(controlId);
-              if (!element) return null;
-              return element.type === 'checkbox' ? element.checked : element.value;
-            }
-          }).filter(input => input !== null);
-
-          const response = await axios.post('http://localhost:8000/api/predict/', {
-            space_id: node.data.label,
-            api_name: node.data.apiName,
-            inputs: apiInputs,
-          });
-
-          if (response.data.error) throw new Error(response.data.error);
-          
-          executionResults.set(node.id, response.data.result);
-          setNodes(nds => nds.map(n => n.id === node.id ? { ...n, data: { ...n.data, status: 'success', result: response.data.result } } : n));
-
-        } else if (node.type === 'outputNode') {
-           const incomingEdge = edges.find(e => e.target === node.id);
-           if (incomingEdge) {
-             const finalResult = executionResults.get(incomingEdge.source);
-             const sourceNode = nodesMap.get(incomingEdge.source);
-             const outputIndex = sourceNode.data.outputs.findIndex(o => `output-${o.id}` === incomingEdge.sourceHandle);
-             const displayResult = Array.isArray(finalResult) ? finalResult[outputIndex] : finalResult;
-             setNodes(nds => nds.map(n => n.id === node.id ? { ...n, data: { ...n.data, status: 'success', result: displayResult } } : n));
-           }
-        }
-      } catch (e) {
-        setError(`Error at node ${node.data.label || node.id}: ${e.message}`);
-        setNodes(nds => nds.map(n => n.id === node.id ? { ...n, data: { ...n.data, status: 'error', error: e.message } } : n));
-        return;
-      }
+    for (const node of initialNodes) {
+      await executeNode(node, executionResults, nodesMap);
     }
   };
 

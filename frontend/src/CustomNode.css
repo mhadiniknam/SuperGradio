@@ -4,6 +4,12 @@
   100% { box-shadow: 0 0 3px 0px #f0ad4e; }
 }
 
+@keyframes polling-glow {
+  0% { box-shadow: 0 0 3px 0px #007bff; }
+  50% { box-shadow: 0 0 10px 3px #007bff; }
+  100% { box-shadow: 0 0 3px 0px #007bff; }
+}
+
 .custom-node {
   border: 2px solid #777; /* Increased border width */
   border-radius: 8px;
@@ -16,6 +22,11 @@
 .custom-node.running {
   border-color: #f0ad4e;
   animation: running-glow 1.5s infinite;
+}
+
+.custom-node.polling {
+  border-color: #007bff;
+  animation: polling-glow 1.5s infinite;
 }
 
 .custom-node.success {
@@ -217,6 +228,12 @@
   background-color: #fff3cd;
   color: #856404;
   border-color: #ffeeba;
+}
+
+.custom-node.polling .custom-node-header {
+  background-color: #e7f3ff;
+  color: #004085;
+  border-color: #b8daff;
 }
 
 .custom-node.success .custom-node-header {
