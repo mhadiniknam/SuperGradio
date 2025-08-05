@@ -106,55 +106,42 @@ class ResultView(APIView):
             )
 
         try:
-            job_status = job.status()
-            # `.code` is an enum; lowercase its name for easy comparison
-            status_name = job_status.code.name.lower()
-            logging.info(f"Job {job_id} status code: {status_name}")
-
-            # Terminal “success” states
-            if status_name in ("completed", "ok"):
-                result = job.result()
-                logging.info(f"Job {job_id} completed. Result: {result}")
-                JOBS.pop(job_id, None)
-                return Response(
-                    {"status": "completed", "result": result},
-                    status=status.HTTP_200_OK
-                )
-
-            # Terminal “failure” states
-            elif status_name in ("failed", "error"):
-                error_message = job_status.message or "Unknown error"
-                logging.error(f"Job {job_id} failed: {error_message}")
-                JOBS.pop(job_id, None)
-                return Response(
-                    {"status": "error", "error": error_message},
-                    status=status.HTTP_200_OK
-                )
-
-            # Terminal “cancelled” state
-            elif status_name in ("cancelled", "canceled"):
-                logging.info(f"Job {job_id} was cancelled.")
-                JOBS.pop(job_id, None)
-                return Response(
-                    {"status": "cancelled"},
-                    status=status.HTTP_200_OK
-                )
-
-            # Everything else → still in progress, but include the raw code name
-            else:
+            # Use job.done() for a more reliable check if the job has finished.
+            if not job.done():
+                status_name = job.status().code.name.lower()
                 logging.debug(f"Job {job_id} still processing (state={status_name}).")
                 return Response(
                     {"status": "processing", "detail": status_name},
                     status=status.HTTP_200_OK
                 )
 
-        except Exception as e:
-            logging.error(
-                f"Error checking status for job {job_id}: {e}",
-                exc_info=True
-            )
+            # If the job is done, we can get the result.
+            # job.result() will raise an exception if the job failed.
+            result = job.result()
+            logging.info(f"Job {job_id} completed. Result: {result}")
             JOBS.pop(job_id, None)
             return Response(
+                {"status": "completed", "result": result},
+                status=status.HTTP_200_OK
+            )
+
+        except Exception as e:
+            logging.error(f"Error processing job {job_id}: {e}", exc_info=True)
+            JOBS.pop(job_id, None)
+
+            # Try to get final status to distinguish between cancelled and other errors.
+            try:
+                status_name = job.status().code.name.lower()
+                if status_name in ("cancelled", "canceled"):
+                    logging.info(f"Job {job_id} was cancelled.")
+                    return Response({"status": "cancelled"}, status=status.HTTP_200_OK)
+            except Exception:
+                # If we can't get the status, we'll fall back to a generic error.
+                pass
+
+            # For failed jobs or other exceptions, return an error response.
+            # The original code returned 200 OK for job failures, so we do the same.
+            return Response(
                 {"status": "error", "error": str(e)},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                status=status.HTTP_200_OK
             )
