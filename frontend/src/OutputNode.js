@@ -49,15 +49,29 @@ const OutputNode = ({ data, isConnectable }) => {
         return <div className="output-content text-output">{content}</div>;
       
       case 'image':
-        // Gradio can return image as a URL string or an object with a URL.
-        const imageUrl = typeof result === 'object' ? result.url : result;
+        // Handle results that are strings, objects with a URL, or arrays containing a URL.
+        let imageUrl = '';
+        if (typeof result === 'string') {
+          imageUrl = result;
+        } else if (Array.isArray(result) && typeof result[0] === 'string') {
+          imageUrl = result[0];
+        } else if (typeof result === 'object' && result !== null && result.url) {
+          imageUrl = result.url;
+        }
         return <div className="output-content image-output"><img src={imageUrl} alt="Generated" style={{ maxWidth: '100%', maxHeight: '100%' }} /></div>;
 
       case 'audio':
       case 'video':
       case 'file':
-        // Gradio can return file as a URL string or an object with a URL.
-        const fileUrl = typeof result === 'object' ? result.url : result;
+        // Handle results that are strings, objects with a URL, or arrays containing a URL.
+        let fileUrl = '';
+        if (typeof result === 'string') {
+          fileUrl = result;
+        } else if (Array.isArray(result) && typeof result[0] === 'string') {
+          fileUrl = result[0];
+        } else if (typeof result === 'object' && result !== null && result.url) {
+          fileUrl = result.url;
+        }
         return (
           <div className="output-content audio-output">
             <p>File output:</p>

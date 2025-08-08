@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Handle, Position } from 'reactflow';
+import axios from 'axios';
 import './CustomNode.css';
 
 // A dedicated component for the slider to manage its own state
@@ -24,9 +25,32 @@ const SliderInput = ({ id, label, props }) => {
 // This component renders a single input row, including a target handle if applicable
 const InputRow = ({ node_id, input, isConnected, isConnectable }) => {
   const { type, label, props = {} } = input;
-  // Create a globally unique ID for each input control
   const controlId = `node-${node_id}-input-${input.id}`;
   const isPrimary = ['textbox', 'image', 'audio', 'video', 'file'].includes(type);
+  const [uploadStatus, setUploadStatus] = useState('idle');
+  const [filePath, setFilePath] = useState('');
+
+  const handleFileChange = async (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    const formData = new FormData();
+    formData.append('file', file);
+    setUploadStatus('uploading');
+
+    try {
+      const response = await axios.post('http://localhost:8000/api/upload/', formData, {
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
+      });
+      setFilePath(response.data.path);
+      setUploadStatus('success');
+    } catch (error) {
+      console.error('File upload failed:', error);
+      setUploadStatus('error');
+    }
+  };
 
   if (isConnected) {
     return (
@@ -67,8 +91,12 @@ const InputRow = ({ node_id, input, isConnected, isConnectable }) => {
       case 'file':
         return (
           <div className="file-input-wrapper">
-            <input id={controlId} type="file" />
-            <button>Upload</button>
+            <input type="file" onChange={handleFileChange} />
+            {/* Hidden input to store the server path */}
+            <input type="hidden" id={controlId} value={filePath} />
+            {uploadStatus === 'uploading' && <small>Uploading...</small>}
+            {uploadStatus === 'success' && <small>✅ Uploaded</small>}
+            {uploadStatus === 'error' && <small>⚠️ Error</small>}
           </div>
         );
       default:
