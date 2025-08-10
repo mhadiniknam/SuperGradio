@@ -9,7 +9,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
 from .gradio_helpers import get_space_details
-from gradio_client import Client
+from gradio_client import Client, exceptions
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
@@ -119,6 +119,10 @@ class ResultView(APIView):
             final_result = self._process_result(raw_result, request)
             JOBS.pop(job_id, None)
             return Response({"status": "completed", "result": final_result}, status=status.HTTP_200_OK)
+        except exceptions.AppError as e:
+            logging.error(f"Gradio AppError processing job {job_id}: {e}", exc_info=True)
+            JOBS.pop(job_id, None)
+            return Response({"status": "error", "error": f"The remote Gradio app encountered a runtime error: {e}"}, status=status.HTTP_502_BAD_GATEWAY)
         except Exception as e:
             logging.error(f"Error processing job {job_id}: {e}", exc_info=True)
             JOBS.pop(job_id, None)
@@ -129,4 +133,4 @@ class ResultView(APIView):
                     return Response({"status": "cancelled"}, status=status.HTTP_200_OK)
             except Exception:
                 pass
-            return Response({"status": "error", "error": str(e)}, status=status.HTTP_200_OK)
+            return Response({"status": "error", "error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
