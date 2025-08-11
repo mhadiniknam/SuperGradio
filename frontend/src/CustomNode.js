@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Handle, Position } from 'reactflow';
-import axios from 'axios';
+import api from './api'; // Import the centralized api
 import './CustomNode.css';
 
 // A dedicated component for the slider to manage its own state
@@ -39,7 +39,7 @@ const InputRow = ({ node_id, input, isConnected, isConnectable }) => {
     setUploadStatus('uploading');
 
     try {
-      const response = await axios.post('http://localhost:8000/api/upload/', formData, {
+      const response = await api.post('/upload/', formData, {
         headers: {
           'Content-Type': 'multipart/form-data',
         },

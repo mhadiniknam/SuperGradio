@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useMemo, useContext, createContext } from 'react';
-import axios from 'axios';
+import api from './api'; // Import the centralized api
 import ReactFlow, {
   MiniMap,
   Controls,
@@ -124,7 +124,7 @@ function App() {
     setNodes(nds => nds.map(n => n.id === nodeIdToReplace ? { ...n, data: { ...n.data, error: null } } : n));
 
     try {
-      const response = await axios.get(`http://localhost:8000/api/space/?space_id=${spaceId}`);
+      const response = await api.get(`/space/?space_id=${spaceId}`);
       const { endpoints } = response.data;
       const priorityEndpoint = endpoints.find(e => e.category === 'priority') || endpoints[0];
       
@@ -159,19 +159,30 @@ function App() {
     const node = nodesMap.get(nodeId);
     addLog(`[${node.data.label}] Polling for result (Job ID: ${jobId})...`);
 
+    const processLogs = (logs) => {
+      if (logs && logs.length > 0) {
+        logs.forEach(logMsg => {
+          addLog(`[BACKEND] ${logMsg}`, 'INFO');
+        });
+      }
+    };
+
     const poll = async () => {
       try {
-        const response = await axios.get(`http://localhost:8000/api/result/${jobId}`);
+        const response = await api.get(`/result/${jobId}`);
         
+        // Always process logs, whether the job is running or complete
+        processLogs(response.data.logs);
+
         if (response.data.status === 'processing') {
-          setTimeout(poll, 2000);
+          setTimeout(poll, 2000); // Continue polling
         } else if (response.data.status === 'completed') {
           addLog(`[${node.data.label}] Job completed successfully.`, 'SUCCESS');
           executionResults.set(nodeId, response.data.result);
           setNodes(nds => nds.map(n => n.id === nodeId ? { ...n, data: { ...n.data, status: 'success', result: response.data.result } } : n));
           await processNextNodes(nodeId, executionResults, nodesMap);
-        } else if (response.data.status === 'error') {
-          throw new Error(response.data.error);
+        } else if (response.data.status === 'error' || response.data.status === 'failed' || response.data.status === 'cancelled') {
+           throw new Error(response.data.error || `Job ended with status: ${response.data.status}`);
         }
       } catch (e) {
         addLog(`[${node.data.label}] Polling failed: ${e.message}`, 'ERROR');
@@ -234,7 +245,7 @@ function App() {
         }).filter(input => input !== null);
 
         addLog(`[${node.data.label}] Sending request to /api/predict/ with inputs: ${JSON.stringify(apiInputs)}`);
-        const response = await axios.post('http://localhost:8000/api/predict/', {
+        const response = await api.post('/predict/', {
           space_id: node.data.label,
           api_name: node.data.apiName,
           inputs: apiInputs,
