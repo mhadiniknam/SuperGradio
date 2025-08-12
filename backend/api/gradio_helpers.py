@@ -23,18 +23,33 @@ def get_space_details(space_id: str):
         if not named_endpoints:
             raise Exception("Could not find any named API endpoints for this Space.")
 
-        # Endpoint Categorization
+        # Endpoint Categorization and Selection
         priority_names = {"infer", "predict", "run", "generate"}
         
+        # Find the first priority endpoint if it exists
+        preferred_endpoint_api_name = None
+        for endpoint in named_endpoints:
+            api_name = endpoint.get('api_name', '')
+            if not api_name.startswith('/'):
+                api_name = '/' + api_name
+            if any(p_name in api_name.lower() for p_name in priority_names):
+                preferred_endpoint_api_name = api_name
+                break
+        
+        # If no priority endpoint, pick the first one from all named endpoints
+        if not preferred_endpoint_api_name and named_endpoints:
+            first_endpoint_api_name = named_endpoints[0].get('api_name', '')
+            if not first_endpoint_api_name.startswith('/'):
+                first_endpoint_api_name = '/' + first_endpoint_api_name
+            preferred_endpoint_api_name = first_endpoint_api_name
+
         endpoints_data = []
         for endpoint in named_endpoints:
             api_name = endpoint.get('api_name', '')
             if not api_name.startswith('/'):
                 api_name = '/' + api_name
             
-            category = "other"
-            if any(p_name in api_name.lower() for p_name in priority_names):
-                category = "priority"
+            is_preferred = (api_name == preferred_endpoint_api_name)
 
             input_components = []
             for comp_id in endpoint.get('inputs', []):
@@ -60,7 +75,7 @@ def get_space_details(space_id: str):
 
             endpoints_data.append({
                 "api_name": api_name,
-                "category": category,
+                "is_preferred": is_preferred,
                 "inputs": input_components,
                 "outputs": output_components
             })
