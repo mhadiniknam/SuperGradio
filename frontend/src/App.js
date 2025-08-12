@@ -75,6 +75,30 @@ function App() {
         return;
       }
 
+      if (sourceNode.type === 'outputNode' && targetNode.type === 'custom') {
+        const targetCompId = targetHandle.replace('input-', '');
+        const targetInput = targetNode.data.inputs.find(i => String(i.id) === targetCompId);
+        const sourceOutputType = sourceNode.data.connectedType;
+
+        if (targetInput && sourceOutputType && sourceOutputType === targetInput.type) {
+          const newEdge = { ...params, animated: true, type: 'smoothstep' };
+          setEdges((eds) => addEdge(newEdge, eds));
+          setNodes((nds) =>
+            nds.map((node) => {
+              if (node.id === target) {
+                const newConnections = { ...node.data.connections, targets: [...(node.data.connections?.targets || []), targetCompId] };
+                return { ...node, data: { ...node.data, connections: newConnections } };
+              }
+              return node;
+            })
+          );
+          addLog(`Connected Output Node to ${targetNode.data.label}'s input '${targetInput.label}'.`, 'SUCCESS');
+        } else {
+          addLog(`Connection failed: Incompatible types between Output (${sourceOutputType}) and Input (${targetInput?.type}).`, 'WARN');
+        }
+        return;
+      }
+
       if (sourceNode.type === 'custom' && targetNode.type === 'custom') {
         const sourceCompId = sourceHandle.replace('output-', '');
         const targetCompId = targetHandle.replace('input-', '');
@@ -254,34 +278,68 @@ function App() {
         setNodes(nds => nds.map(n => n.id === node.id ? { ...n, data: { ...n.data, status: 'error', error: 'Unconfigured Node' } } : n));
         return;
       } else if (node.type === 'custom') {
-        const apiInputs = node.data.inputs.map(input => {
+        const apiInputs = await Promise.all(node.data.inputs.map(async (input) => {
           const incomingEdge = edges.find(e => e.target === node.id && e.targetHandle === `input-${input.id}`);
           if (incomingEdge) {
             const sourceNode = nodesMap.get(incomingEdge.source);
-            if (sourceNode && sourceNode.type === 'custom') {
-              const sourceResult = executionResults.get(incomingEdge.source);
-              const outputIndex = sourceNode.data.outputs.findIndex(o => `output-${o.id}` === incomingEdge.sourceHandle);
-              const value = Array.isArray(sourceResult) ? sourceResult[outputIndex] : sourceResult;
-              addLog(`[${node.data.label}] Input '${input.label}' connected, using value: ${JSON.stringify(value)}`);
+            const sourceResult = executionResults.get(incomingEdge.source);
+
+            if (sourceNode && sourceResult !== undefined) {
+              let value;
+              if (sourceNode.type === 'custom') {
+                const outputIndex = sourceNode.data.outputs.findIndex(o => `output-${o.id}` === incomingEdge.sourceHandle);
+                value = Array.isArray(sourceResult) ? sourceResult[outputIndex] : sourceResult;
+                addLog(`[${node.data.label}] Input '${input.label}' from Custom Node, using value: ${JSON.stringify(value)}`);
+              } else if (sourceNode.type === 'outputNode') {
+                value = sourceResult;
+                addLog(`[${node.data.label}] Input '${input.label}' from Output Node, using value: ${JSON.stringify(value)}`);
+              }
+              
+              // If the value is a file path from an output node, we need to re-upload it for the next node.
+              if (typeof value === 'string' && (value.startsWith('http') || value.startsWith('/media'))) {
+                  try {
+                      addLog(`[${node.data.label}] Detected output file URL. Fetching and re-uploading for next stage...`);
+                      const response = await fetch(value);
+                      const blob = await response.blob();
+                      const fileName = value.substring(value.lastIndexOf('/') + 1);
+                      const file = new File([blob], fileName);
+                      
+                      const formData = new FormData();
+                      formData.append('file', file);
+                      
+                      const uploadResponse = await api.post('/upload/', formData, {
+                          headers: { 'Content-Type': 'multipart/form-data' },
+                      });
+                      
+                      addLog(`[${node.data.label}] File re-uploaded. New path: ${uploadResponse.data.path}`);
+                      return uploadResponse.data.path;
+                  } catch (e) {
+                      addLog(`[${node.data.label}] Failed to re-upload file: ${e.message}`, 'ERROR');
+                      return null; // Skip this input if re-upload fails
+                  }
+              }
               return value;
             }
           }
+          
           const controlId = `node-${node.id}-input-${input.id}`;
           const element = document.getElementById(controlId);
           if (!element) {
-            addLog(`[${node.data.label}] Input '${input.label}' has no element. Skipping.`, 'WARN');
+            addLog(`[${node.data.label}] Input '${input.label}' has no form element. Skipping.`, 'WARN');
             return null;
           }
           const value = element.type === 'checkbox' ? element.checked : element.value;
           addLog(`[${node.data.label}] Input '${input.label}' from form, using value: ${value}`);
           return value;
-        }).filter(input => input !== null);
+        }));
 
-        addLog(`[${node.data.label}] Sending request to /api/predict/ with inputs: ${JSON.stringify(apiInputs)}`);
+        const filteredInputs = apiInputs.filter(input => input !== null);
+
+        addLog(`[${node.data.label}] Sending request to /predict/ with inputs: ${JSON.stringify(filteredInputs)}`);
         const response = await api.post('/predict/', {
           space_id: node.data.label,
           api_name: node.data.apiName,
-          inputs: apiInputs,
+          inputs: filteredInputs,
         });
 
         if (response.data.error) throw new Error(response.data.error);
