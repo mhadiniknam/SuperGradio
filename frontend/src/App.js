@@ -119,6 +119,31 @@ function App() {
     setNodes((nds) => nds.concat(newNode));
   };
 
+  const handleEndpointChange = useCallback((nodeId, newApiName) => {
+    setNodes((nds) =>
+      nds.map((node) => {
+        if (node.id === nodeId) {
+          const newEndpoint = node.data.endpoints.find(e => e.api_name === newApiName);
+          if (newEndpoint) {
+            addLog(`[${node.data.label}] Changed main API to: ${newApiName}`, 'INFO');
+            const newData = {
+              ...node.data,
+              apiName: newEndpoint.api_name,
+              inputs: newEndpoint.inputs,
+              outputs: newEndpoint.outputs,
+              connections: { targets: [] }, 
+              status: null,
+              result: null,
+            };
+            return { ...node, data: newData };
+          }
+        }
+        return node;
+      })
+    );
+    setEdges((eds) => eds.filter(edge => edge.target !== nodeId));
+  }, [addLog, setNodes, setEdges]);
+
   const getSpaceDetails = async (nodeIdToReplace, spaceId) => {
     addLog(`Fetching details for Space ID: ${spaceId}...`);
     setNodes(nds => nds.map(n => n.id === nodeIdToReplace ? { ...n, data: { ...n.data, error: null } } : n));
@@ -126,18 +151,26 @@ function App() {
     try {
       const response = await api.get(`/space/?space_id=${spaceId}`);
       const { endpoints } = response.data;
-      const priorityEndpoint = endpoints.find(e => e.category === 'priority') || endpoints[0];
+      const preferredEndpoint = endpoints.find(e => e.is_preferred) || endpoints[0];
       
-      if (priorityEndpoint) {
+      if (preferredEndpoint) {
         const originalNode = nodes.find(n => n.id === nodeIdToReplace);
         const loadedNode = {
           id: nodeIdToReplace,
           type: 'custom',
           position: originalNode?.position || { x: 100, y: 100 },
-          data: { label: spaceId, apiName: priorityEndpoint.api_name, inputs: priorityEndpoint.inputs, outputs: priorityEndpoint.outputs, connections: { targets: [] } },
+          data: { 
+            label: spaceId, 
+            apiName: preferredEndpoint.api_name, 
+            inputs: preferredEndpoint.inputs, 
+            outputs: preferredEndpoint.outputs, 
+            connections: { targets: [] },
+            endpoints: endpoints,
+            onEndpointChange: handleEndpointChange,
+          },
         };
         setNodes((nds) => nds.map((node) => (node.id === nodeIdToReplace ? loadedNode : node)));
-        addLog(`Successfully loaded Space: ${spaceId}. API: /${priorityEndpoint.api_name}`, 'SUCCESS');
+        addLog(`Successfully loaded Space: ${spaceId}. Main API: ${preferredEndpoint.api_name}`, 'SUCCESS');
       } else {
         throw new Error("No usable API endpoints found for this space.");
       }

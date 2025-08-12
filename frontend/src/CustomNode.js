@@ -121,11 +121,28 @@ const CustomNode = ({ id, data, isConnectable }) => {
   const primaryInputs = data.inputs?.filter(input => primaryTypes.includes(input.type));
   const advancedInputs = data.inputs?.filter(input => !primaryTypes.includes(input.type));
 
+  const handleSelectChange = (event) => {
+    const newApiName = event.target.value;
+    if (data.onEndpointChange) {
+      data.onEndpointChange(id, newApiName);
+    }
+  };
+
   return (
     <div className={`custom-node ${data.status || ''}`}>
       <div className="custom-node-header">
         <strong>{data.label}</strong>
-        <p>/{data.apiName}</p>
+        {data.endpoints && data.endpoints.length > 1 ? (
+          <select value={data.apiName} onChange={handleSelectChange} style={{ width: '100%', marginTop: '5px', padding: '4px', borderRadius: '4px', border: '1px solid #ccc' }}>
+            {data.endpoints.map(endpoint => (
+              <option key={endpoint.api_name} value={endpoint.api_name}>
+                {`${endpoint.api_name} ${endpoint.is_preferred ? '(preferred main)' : ''}`}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <p>/{data.apiName}</p>
+        )}
       </div>
       
       <div className="custom-node-content">
