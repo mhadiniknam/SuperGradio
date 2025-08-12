@@ -100,6 +100,12 @@ const OutputNode = ({ data, isConnectable }) => {
         {data.status && <span className="node-status">{data.status}</span>}
       </div>
       {renderContent()}
+      <Handle
+        type="source"
+        position={Position.Right}
+        id="source-result"
+        isConnectable={isConnectable}
+      />
     </div>
   );
 };
