@@ -99,12 +99,37 @@ function App() {
       }
 
       if (sourceNode.type === 'outputNode' && targetNode.type === 'custom') {
+        // Mark this OutputNode as being used as a source
+        setNodes((nds) =>
+          nds.map((node) => 
+            node.id === source 
+              ? { ...node, data: { ...node.data, isSource: true } } 
+              : node
+          )
+        );
+        
         const targetCompId = targetHandle.replace('input-', '');
         const targetInput = targetNode.data.inputs.find(i => String(i.id) === targetCompId);
         const sourceOutputType = sourceNode.data.connectedType;
 
-        if (targetInput && sourceOutputType && sourceOutputType === targetInput.type) {
-          const newEdge = { ...params, animated: true, type: 'smoothstep' };
+        // Enhanced connection validation - allow image to connect to text inputs
+        const isTypeMatch = sourceOutputType === targetInput.type;
+        const isImageToTextPrompt = 
+          sourceOutputType === 'image' && 
+          ['textbox', 'string', 'text'].includes(targetInput.type.toLowerCase()) &&
+          (targetInput.name === 'prompt' || targetInput.label.toLowerCase().includes('prompt'));
+
+        if (targetInput && sourceOutputType && (isTypeMatch || isImageToTextPrompt)) {
+          const newEdge = { 
+            ...params, 
+            animated: true, 
+            type: 'smoothstep',
+            data: { 
+              sourceType: sourceOutputType,  // Track the original source type
+              conversionType: isImageToTextPrompt ? 'imageToText' : null
+            }
+          };
+          
           setEdges((eds) => addEdge(newEdge, eds));
           setNodes((nds) =>
             nds.map((node) => {
@@ -115,7 +140,12 @@ function App() {
               return node;
             })
           );
-          addLog(`Connected Output Node to ${targetNode.data.label}'s input '${targetInput.label}'.`, 'SUCCESS');
+          
+          if (isImageToTextPrompt) {
+            addLog(`Connected Output Node with image to ${targetNode.data.label}'s '${targetInput.label}' input. The image URL will be used as prompt.`, 'INFO');
+          } else {
+            addLog(`Connected Output Node to ${targetNode.data.label}'s input '${targetInput.label}'.`, 'SUCCESS');
+          }
         } else {
           addLog(`Connection failed: Incompatible types between Output (${sourceOutputType}) and Input (${targetInput?.type}).`, 'WARN');
         }
@@ -163,6 +193,24 @@ function App() {
     },
     [nodes, setEdges, setNodes, addLog],
   );
+
+  // Helper to check if an output node is used as a source
+  const isOutputNodeUsedAsSource = useCallback((nodeId) => {
+    return edges.some(edge => edge.source === nodeId && 
+      nodes.find(n => n.id === nodeId)?.type === 'outputNode');
+  }, [edges, nodes]);
+
+  // Helper to extract image URL from various formats
+  const extractImageUrl = (data) => {
+    if (typeof data === 'string') {
+      return data;
+    } else if (Array.isArray(data) && typeof data[0] === 'string') {
+      return data[0];
+    } else if (typeof data === 'object' && data !== null) {
+      return data.url || data.path || data.src || '';
+    }
+    return '';
+  };
 
   const addNode = (type) => {
     const newId = `node-${nodeIdCounter++}`;
@@ -294,7 +342,15 @@ function App() {
 
   const resetNodeStatuses = () => {
     setNodes(nds => nds.map(n => {
-      if (n.data && ('status' in n.data || 'result' in n.data)) {
+      // If this is an OutputNode being used as a source, preserve its result
+      if (n.type === 'outputNode' && isOutputNodeUsedAsSource(n.id)) {
+        // Preserve the result but clear status and error
+        const { status, error, ...restData } = n.data;
+        return { ...n, data: { ...restData, isSource: true } };
+      }
+      
+      // For all other nodes, clear status, result and error
+      if (n.data && ('status' in n.data || 'result' in n.data || 'error' in n.data)) {
         const { status, result, error, ...restData } = n.data;
         return { ...n, data: restData };
       }
@@ -382,13 +438,40 @@ function App() {
           const incomingEdge = edges.find(e => e.target === node.id && e.targetHandle === `input-${input.id}`);
           if (incomingEdge) {
             const sourceNode = nodesMap.get(incomingEdge.source);
-            const sourceResult = executionResults.get(incomingEdge.source);
+            
+            // Special handling for OutputNode sources - get the result directly from the node data or executionResults
+            if (sourceNode && sourceNode.type === 'outputNode') {
+              // Get either the stored result or the latest execution result
+              const sourceResult = sourceNode.data.result || executionResults.get(incomingEdge.source);
+              
+              if (sourceResult !== undefined) {
+                const sourceOutputType = sourceNode.data.connectedType;
+                addLog(`[${node.data.label}] Input '${input.label}' from Output Node (type: ${sourceOutputType})`, 'INFO');
 
-            if (sourceNode && sourceResult !== undefined) {
-              let value;
-              if (sourceNode.type === 'custom') {
+                // Check if we need to convert an image to text (for prompt inputs)
+                const isImageToTextConversion = 
+                  incomingEdge.data?.conversionType === 'imageToTextPrompt' ||
+                  (sourceOutputType === 'image' && 
+                   ['textbox', 'string', 'text'].includes(input.type.toLowerCase()) && 
+                   (input.name === 'prompt' || input.label.toLowerCase().includes('prompt')));
+
+                if (isImageToTextConversion) {
+                  // Extract the image URL and use it as the prompt text
+                  const imageUrl = extractImageUrl(sourceResult);
+                  addLog(`[${node.data.label}] Converting image to URL for prompt input: ${imageUrl}`, 'INFO');
+                  return imageUrl;
+                }
+                
+                return sourceResult;
+              }
+            } else if (sourceNode && sourceNode.type === 'custom') {
+              const sourceResult = executionResults.get(incomingEdge.source);
+              
+              if (sourceResult !== undefined) {
                 const outputId = incomingEdge.sourceHandle.replace('output-', '');
-                let outputValue = Array.isArray(sourceResult) ? sourceResult[sourceNode.data.outputs.findIndex(o => String(o.id) === outputId)] : sourceResult;
+                let outputValue = Array.isArray(sourceResult) 
+                  ? sourceResult[sourceNode.data.outputs.findIndex(o => String(o.id) === outputId)] 
+                  : sourceResult;
                 
                 // Check if this is a JSON type with a path selection
                 const output = sourceNode.data.outputs.find(o => String(o.id) === outputId);
@@ -400,40 +483,38 @@ function App() {
                   addLog(`[${node.data.label}] Using JSON path '${jsonPath}' to extract from input '${input.label}'`);
                 }
                 
-                value = outputValue;
-                addLog(`[${node.data.label}] Input '${input.label}' from Custom Node, using value: ${JSON.stringify(value)}`);
-              } else if (sourceNode.type === 'outputNode') {
-                value = sourceResult;
-                addLog(`[${node.data.label}] Input '${input.label}' from Output Node, using value: ${JSON.stringify(value)}`);
-              }
-              
-              // If the value is a file path from an output node, we need to re-upload it for the next node.
-              if (typeof value === 'string' && (value.startsWith('http') || value.startsWith('/media'))) {
+                addLog(`[${node.data.label}] Input '${input.label}' from Custom Node, using value: ${JSON.stringify(outputValue)}`, 'INFO');
+                
+                // If the value is a file path from an output node, we need to re-upload it for the next node.
+                if (typeof outputValue === 'string' && (outputValue.startsWith('http') || outputValue.startsWith('/media'))) {
                   try {
-                      addLog(`[${node.data.label}] Detected output file URL. Fetching and re-uploading for next stage...`);
-                      const response = await fetch(value);
-                      const blob = await response.blob();
-                      const fileName = value.substring(value.lastIndexOf('/') + 1);
-                      const file = new File([blob], fileName);
-                      
-                      const formData = new FormData();
-                      formData.append('file', file);
-                      
-                      const uploadResponse = await api.post('/upload/', formData, {
-                          headers: { 'Content-Type': 'multipart/form-data' },
-                      });
-                      
-                      addLog(`[${node.data.label}] File re-uploaded. New path: ${uploadResponse.data.path}`);
-                      return uploadResponse.data.path;
+                    addLog(`[${node.data.label}] Detected output file URL. Fetching and re-uploading for next stage...`);
+                    const response = await fetch(outputValue);
+                    const blob = await response.blob();
+                    const fileName = outputValue.substring(outputValue.lastIndexOf('/') + 1);
+                    const file = new File([blob], fileName);
+                    
+                    const formData = new FormData();
+                    formData.append('file', file);
+                    
+                    const uploadResponse = await api.post('/upload/', formData, {
+                      headers: { 'Content-Type': 'multipart/form-data' },
+                    });
+                    
+                    addLog(`[${node.data.label}] File re-uploaded. New path: ${uploadResponse.data.path}`);
+                    return uploadResponse.data.path;
                   } catch (e) {
-                      addLog(`[${node.data.label}] Failed to re-upload file: ${e.message}`, 'ERROR');
-                      return null; // Skip this input if re-upload fails
+                    addLog(`[${node.data.label}] Failed to re-upload file: ${e.message}`, 'ERROR');
+                    return null; // Skip this input if re-upload fails
                   }
+                }
+                
+                return outputValue;
               }
-              return value;
             }
           }
           
+          // If no connection or the connection doesn't have a value, use the form value
           const controlId = `node-${node.id}-input-${input.id}`;
           const element = document.getElementById(controlId);
           if (!element) {
@@ -441,11 +522,20 @@ function App() {
             return null;
           }
           const value = element.type === 'checkbox' ? element.checked : element.value;
-          addLog(`[${node.data.label}] Input '${input.label}' from form, using value: ${value}`);
+          addLog(`[${node.data.label}] Input '${input.label}' from form, using value: ${value}`, 'INFO');
           return value;
         }));
 
         const filteredInputs = apiInputs.filter(input => input !== null);
+
+        // Check for required fields before sending the request
+        const missingRequiredInputs = node.data.inputs
+          .filter(input => input.required && !filteredInputs.some((_, index) => index === node.data.inputs.indexOf(input)))
+          .map(input => input.name || input.label);
+          
+        if (missingRequiredInputs.length > 0) {
+          throw new Error(`Missing required inputs: ${missingRequiredInputs.join(', ')}`);
+        }
 
         addLog(`[${node.data.label}] Sending request to /predict/ with inputs: ${JSON.stringify(filteredInputs)}`);
         const response = await api.post('/predict/', {
@@ -467,31 +557,47 @@ function App() {
         }
 
       } else if (node.type === 'outputNode') {
-         const incomingEdge = edges.find(e => e.target === node.id);
-         if (incomingEdge) {
-           const sourceNode = nodesMap.get(incomingEdge.source);
-           if (sourceNode && sourceNode.type === 'custom') {
-             const outputId = incomingEdge.sourceHandle.replace('output-', '');
-             const sourceResult = executionResults.get(incomingEdge.source);
-             let displayResult = Array.isArray(sourceResult) 
-               ? sourceResult[sourceNode.data.outputs.findIndex(o => `output-${o.id}` === incomingEdge.sourceHandle)] 
-               : sourceResult;
-             
-             // Check if this is a JSON type with a path selection
-             const output = sourceNode.data.outputs.find(o => String(o.id) === outputId);
-             const isJsonOutput = output && output.type.toLowerCase() === 'json';
-             const jsonPath = incomingEdge.data?.jsonPath;
-             
-             if (isJsonOutput && jsonPath && typeof displayResult === 'object') {
-               displayResult = getValueByJsonPath(displayResult, jsonPath);
-               addLog(`[OutputNode] Using JSON path '${jsonPath}' to extract result`);
-             }
-             
-             addLog(`[OutputNode] Displaying result: ${JSON.stringify(displayResult)}`, 'SUCCESS');
-             setNodes(nds => nds.map(n => n.id === node.id ? { ...n, data: { ...n.data, status: 'success', result: displayResult } } : n));
-           }
-         }
-         await processNextNodes(node.id, executionResults, nodesMap);
+        // If this OutputNode is being used as a source and already has content,
+        // we should preserve its content and just add it to execution results
+        if (node.data.isSource && node.data.result !== undefined && node.data.result !== null) {
+          addLog(`[OutputNode: ${node.data.label}] Using existing content as source for downstream nodes`, 'INFO');
+          // Add this node's result to executionResults so downstream nodes can use it
+          executionResults.set(node.id, node.data.result);
+          // Mark it as success without changing its content
+          setNodes(nds => nds.map(n => n.id === node.id ? { ...n, data: { ...n.data, status: 'success' } } : n));
+        } else {
+          // Original logic for displaying output from an incoming connection
+          const incomingEdge = edges.find(e => e.target === node.id);
+          if (incomingEdge) {
+            const sourceNode = nodesMap.get(incomingEdge.source);
+            if (sourceNode && sourceNode.type === 'custom') {
+              const outputId = incomingEdge.sourceHandle.replace('output-', '');
+              const sourceResult = executionResults.get(incomingEdge.source);
+              let displayResult = Array.isArray(sourceResult) 
+                ? sourceResult[sourceNode.data.outputs.findIndex(o => `output-${o.id}` === incomingEdge.sourceHandle)] 
+                : sourceResult;
+              
+              // Check if this is a JSON type with a path selection
+              const output = sourceNode.data.outputs.find(o => String(o.id) === outputId);
+              const isJsonOutput = output && output.type.toLowerCase() === 'json';
+              const jsonPath = incomingEdge.data?.jsonPath;
+              
+              if (isJsonOutput && jsonPath && typeof displayResult === 'object') {
+                displayResult = getValueByJsonPath(displayResult, jsonPath);
+                addLog(`[OutputNode] Using JSON path '${jsonPath}' to extract result`, 'INFO');
+              }
+              
+              addLog(`[OutputNode] Displaying result: ${JSON.stringify(displayResult)}`, 'SUCCESS');
+              
+              // Store the result in node data and execution results
+              setNodes(nds => nds.map(n => n.id === node.id ? { ...n, data: { ...n.data, status: 'success', result: displayResult } } : n));
+              executionResults.set(node.id, displayResult);
+            }
+          }
+        }
+        
+        // Always process next nodes regardless of whether we're displaying or forwarding content
+        await processNextNodes(node.id, executionResults, nodesMap);
       }
     } catch (e) {
       addLog(`Execution failed at node ${node.data.label || node.id}: ${e.message}`, 'ERROR');

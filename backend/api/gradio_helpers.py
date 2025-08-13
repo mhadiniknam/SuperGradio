@@ -8,7 +8,7 @@ def get_space_details(space_id: str):
     """
     try:
         hf_token = os.getenv("HF_TOKEN")
-        client = Client(space_id, hf_token=hf_token)
+        client = Client(space_id, hf_token=hf_token,httpx_kwargs={"timeout": 1000},verbose=True)
 
         if not hasattr(client, 'config') or not client.config:
             raise Exception("Could not retrieve client configuration. If this is a private or gated Space, please set your HF_TOKEN environment variable.")

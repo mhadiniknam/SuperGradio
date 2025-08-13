@@ -18,7 +18,7 @@ def dynamic_gradio_caller(space_id: str):
     try:
         # For gated spaces, ensure HF_TOKEN is set as an environment variable
         hf_token = os.getenv("HF_TOKEN")
-        client = Client(space_id, hf_token=hf_token,verbose=True)
+        client = Client(space_id, hf_token=hf_token,httpx_kwargs={"timeout": 1000},verbose=True)
         print(f"Loaded as API: {client.api_url} ✔")
 
         if not hasattr(client, 'config') or not client.config:
