@@ -113,6 +113,39 @@ const InputRow = ({ node_id, input, isConnected, isConnectable }) => {
   );
 };
 
+// Simple JSON output selector with pre-defined common keys
+const JsonOutputSelector = ({ selectedPath, onPathChange }) => {
+  // Common JSON keys that APIs typically return
+  const commonJsonKeys = [
+    '(entire object)',
+    'response',
+    'message',
+    'result',
+    'data',
+    'content',
+    'text',
+    'output',
+    'value',
+    'answer',
+    'generated_text',
+    'choices[0].text',
+    'choices[0].message.content',
+    'results[0]',
+    'items[0]'
+  ];
+
+  return (
+    <select 
+      value={selectedPath || '(entire object)'}
+      onChange={(e) => onPathChange(e.target.value)}
+      className="json-path-select"
+    >
+      {commonJsonKeys.map((key) => (
+        <option key={key} value={key}>{key}</option>
+      ))}
+    </select>
+  );
+};
 
 const CustomNode = ({ id, data, isConnectable }) => {
   const [isAdvancedVisible, setAdvancedVisible] = useState(false);
@@ -126,6 +159,17 @@ const CustomNode = ({ id, data, isConnectable }) => {
     if (data.onEndpointChange) {
       data.onEndpointChange(id, newApiName);
     }
+  };
+
+  const handleJsonPathChange = (outputId, path) => {
+    if (data.onOutputPathChange) {
+      data.onOutputPathChange(id, outputId, path);
+    }
+  };
+
+  // Determine if an output is JSON type (case insensitive)
+  const isJsonType = (type) => {
+    return typeof type === 'string' && type.toLowerCase() === 'json';
   };
 
   return (
@@ -189,11 +233,23 @@ const CustomNode = ({ id, data, isConnectable }) => {
             {data.outputs.map(output => (
               <div key={`output-${output.id}`} className="custom-node-output-row">
                 <label>{output.label} ({output.type})</label>
+                
+                {/* JSON Path Selector - Only show for JSON type outputs */}
+                {isJsonType(output.type) && (
+                  <div className="json-path-selector">
+                    <JsonOutputSelector
+                      selectedPath={data.jsonPaths?.[output.id]}
+                      onPathChange={(path) => handleJsonPathChange(output.id, path)}
+                    />
+                  </div>
+                )}
+                
                 <Handle
                   type="source"
                   position={Position.Right}
                   id={`output-${output.id}`}
                   isConnectable={isConnectable}
+                  data-json-path={isJsonType(output.type) ? data.jsonPaths?.[output.id] || '' : ''}
                 />
               </div>
             ))}
