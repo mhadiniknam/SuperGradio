@@ -32,6 +32,7 @@ let nodeIdCounter = 0;
 function App() {
   const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
+  const [isRunning, setIsRunning] = useState(false);
   const { addLog } = useContext(LogContext);
 
   const nodeTypes = useMemo(() => ({ 
@@ -271,10 +272,33 @@ function App() {
     }
   };
 
+  // Find all nodes reachable from a starting node (for isolated workflow execution)
+  const findReachableNodes = useCallback((startNodeId) => {
+    const reachableNodes = new Set([startNodeId]);
+    const nodesToProcess = [startNodeId];
+    
+    while (nodesToProcess.length > 0) {
+      const currentNodeId = nodesToProcess.shift();
+      
+      // Find all edges where the current node is the source
+      edges.forEach(edge => {
+        if (edge.source === currentNodeId && !reachableNodes.has(edge.target)) {
+          reachableNodes.add(edge.target);
+          nodesToProcess.push(edge.target);
+        }
+      });
+    }
+    
+    return Array.from(reachableNodes);
+  }, [edges]);
+
   const resetNodeStatuses = () => {
     setNodes(nds => nds.map(n => {
-      const { status, result, ...restData } = n.data;
-      return { ...n, data: restData };
+      if (n.data && ('status' in n.data || 'result' in n.data)) {
+        const { status, result, error, ...restData } = n.data;
+        return { ...n, data: restData };
+      }
+      return n;
     }));
   };
 
@@ -475,22 +499,48 @@ function App() {
     }
   };
 
-  const handleRun = async () => {
-    addLog("================== WORKFLOW RUNNING ==================", 'INFO');
-    resetNodeStatuses();
-
-    const nodesMap = new Map(nodes.map(n => [n.id, n]));
-    const inDegree = new Map(nodes.map(n => [n.id, 0]));
-    edges.forEach(edge => {
-      inDegree.set(edge.target, (inDegree.get(edge.target) || 0) + 1);
-    });
-
-    const executionResults = new Map();
-    const initialNodes = nodes.filter(n => inDegree.get(n.id) === 0);
+  // Function to run workflow from a specific run node
+  const handleRunFromNode = async (startNodeId) => {
+    if (isRunning) {
+      addLog("A workflow is already running. Please wait for it to complete.", 'WARN');
+      return;
+    }
     
-    addLog(`Found ${initialNodes.length} initial node(s) to execute.`);
-    for (const node of initialNodes) {
-      await executeNode(node, executionResults, nodesMap);
+    setIsRunning(true);
+    
+    try {
+      addLog(`================== WORKFLOW RUNNING FROM NODE ${startNodeId} ==================`, 'INFO');
+      resetNodeStatuses();
+      
+      // Get only the nodes reachable from this specific Run Node
+      const reachableNodeIds = findReachableNodes(startNodeId);
+      addLog(`This workflow includes ${reachableNodeIds.length} node(s)`, 'INFO');
+      
+      // Map of all nodes for easier access
+      const nodesMap = new Map(nodes.map(n => [n.id, n]));
+      // Track execution results
+      const executionResults = new Map();
+      
+      // Start execution from the run node
+      await executeNode(nodesMap.get(startNodeId), executionResults, nodesMap);
+      
+      addLog(`================== WORKFLOW COMPLETED ==================`, 'SUCCESS');
+    } catch (error) {
+      addLog(`Workflow execution failed: ${error.message}`, 'ERROR');
+    } finally {
+      setIsRunning(false);
+    }
+  };
+
+  // For backward compatibility or general run
+  const handleRun = async () => {
+    // Find all run nodes
+    const runNodes = nodes.filter(node => node.type === 'runNode');
+    if (runNodes.length > 0) {
+      // Run from the first run node found (for backward compatibility)
+      await handleRunFromNode(runNodes[0].id);
+    } else {
+      addLog("No Run Nodes found in the workflow. Please add a Run Node.", 'WARN');
     }
   };
 
@@ -504,7 +554,7 @@ function App() {
         </div>
       </div>
       <div style={{ flexGrow: 1, position: 'relative' }}>
-        <WorkflowContext.Provider value={{ handleRun }}>
+        <WorkflowContext.Provider value={{ handleRun, handleRunFromNode, isRunning }}>
           <ReactFlow
             nodes={nodes}
             edges={edges}
