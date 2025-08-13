@@ -111,3 +111,53 @@
   justify-content: flex-end;
   padding: 0 15px 10px 15px;
 }
+
+
+/* Reusable indicator styling */
+.reusable-indicator {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  color: #1a73e8;
+  cursor: help;
+  opacity: 0.7;
+  transition: opacity 0.2s;
+}
+
+.reusable-indicator:hover {
+  opacity: 1;
+}
+
+/* Handle styling for better visibility */
+.react-flow__handle {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background-color: #1a73e8;
+  border: 2px solid white;
+  transition: background-color 0.2s;
+}
+
+.react-flow__handle:hover {
+  background-color: #0d5bdd;
+}
+
+/* Source handle with special styling to indicate it's reusable */
+.react-flow__handle-right {
+  background-color: #34a853;
+}
+
+.react-flow__handle-right:hover {
+  background-color: #2d9249;
+}
+
+/* Enhanced styling for connections */
+.react-flow__edge-path {
+  stroke: #1a73e8;
+  stroke-width: 2;
+}
+
+.react-flow__connection-path {
+  stroke: #34a853;
+  stroke-width: 2;
+}
