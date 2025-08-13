@@ -10,7 +10,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status, permissions
 from .gradio_helpers import get_space_details
-from gradio_client import Client, exceptions
+from gradio_client import Client, exceptions, file as gradio_file
 
 # In-memory log storage for debugging
 BACKEND_LOGS = []
@@ -117,14 +117,35 @@ class PredictView(APIView):
                 client = CLIENT_CACHE[space_id]
             else:
                 log_backend_message(f"PredictView: Initializing new Gradio client for space: {space_id}")
-                client = Client(space_id)
+                client = Client(space_id, verbose=True)
                 CLIENT_CACHE[space_id] = client
                 log_backend_message(f"PredictView: New client for {space_id} cached.")
             
-            log_backend_message("PredictView: Submitting job to Gradio client...")
-            job = client.submit(*inputs, api_name=api_name)
+            # Process inputs to handle file paths correctly
+            processed_inputs = []
+            for input_value in inputs:
+                # Check if the input is a file path string that exists on the local system
+                if isinstance(input_value, str) and os.path.exists(input_value) and os.path.isfile(input_value):
+                    # Convert file path to a Gradio file object that includes the file content
+                    log_backend_message(f"PredictView: Converting local file path '{input_value}' to file content")
+                    try:
+                        # Use gradio_client's file utility to properly handle the file
+                        processed_value = gradio_file(input_value)
+                        processed_inputs.append(processed_value)
+                    except Exception as file_error:
+                        log_backend_error(f"PredictView: Failed to process file '{input_value}': {str(file_error)}")
+                        return Response({"error": f"File processing error: {str(file_error)}"}, 
+                                      status=status.HTTP_400_BAD_REQUEST)
+                else:
+                    # Non-file inputs pass through unchanged
+                    processed_inputs.append(input_value)
+            
+            log_backend_message("PredictView: Submitting job to Gradio client with processed inputs...")
+            job = client.submit(*processed_inputs, api_name=api_name)
             job_id = str(uuid.uuid4())
-            JOBS[job_id] = {'job': job, 'user': request.user}
+            # Store input types for better error reporting
+            input_types = [type(inp).__name__ for inp in inputs]
+            JOBS[job_id] = {'job': job, 'user': request.user, 'input_types': input_types}
             log_backend_message(f"PredictView: Job submitted with temporary ID: {job_id}")
             return Response({"job_id": job_id}, status=status.HTTP_202_ACCEPTED)
         except Exception as e:
@@ -206,29 +227,87 @@ class ResultView(APIView):
             
             if status_name == "finished":
                 log_backend_message(f"ResultView: Job {job_id} is finished. Processing final result.")
-                raw_results = job.result()
-                log_backend_message(f"ResultView: Job {job_id} completed with raw result: {raw_results}")
+                try:
+                    # Added try-except block specifically around job.result() call
+                    raw_results = job.result()
+                    log_backend_message(f"ResultView: Job {job_id} completed with raw result: {raw_results}")
 
-                if not isinstance(raw_results, list):
-                    raw_results = [raw_results]
+                    if not isinstance(raw_results, list):
+                        raw_results = [raw_results]
 
-                final_result = self._process_result(raw_results, request)
-                
-                JOBS.pop(job_id, None)
-                
-                # Capture the logs from this final processing step
-                final_logs = BACKEND_LOGS.copy()
-                BACKEND_LOGS.clear()
+                    final_result = self._process_result(raw_results, request)
+                    
+                    JOBS.pop(job_id, None)
+                    
+                    # Capture the logs from this final processing step
+                    final_logs = BACKEND_LOGS.copy()
+                    BACKEND_LOGS.clear()
 
-                log_backend_message(f"ResultView: Final processed result for job {job_id}: {final_result}")
-                return Response({
-                    "status": "completed", 
-                    "result": final_result,
-                    "logs": final_logs  # Include final logs in the response
-                }, status=status.HTTP_200_OK)
+                    log_backend_message(f"ResultView: Final processed result for job {job_id}: {final_result}")
+                    return Response({
+                        "status": "completed", 
+                        "result": final_result,
+                        "logs": final_logs  # Include final logs in the response
+                    }, status=status.HTTP_200_OK)
+                    
+                except exceptions.AppError as e:
+                    # Specifically handling Gradio AppError
+                    error_message = str(e)
+                    log_backend_error(f"ResultView: Gradio app error for job {job_id}: {error_message}")
+                    
+                    # Add special frontend console logging with the error details
+                    log_backend_message(f"FRONTEND_LOG: ⚠️ Gradio API Error: {error_message}")
+                    
+                    # Provide a more user-friendly message for the "show_error=True" issue
+                    if "show_error=True in launch()" in error_message:
+                        # Check if this might be an image upload issue based on stored input types
+                        input_types = job_info.get('input_types', [])
+                        
+                        friendly_message = "The remote Gradio app encountered an error but didn't provide detailed information."
+                        if any('file' in str(t).lower() for t in input_types) or any('image' in str(t).lower() for t in input_types):
+                            friendly_message += " This may be related to image upload. Try using a different image format or size."
+                        
+                        # Add detailed technical information for the frontend console
+                        log_backend_message(f"FRONTEND_LOG: 📋 Technical Details: The Gradio space needs 'show_error=True' in its launch() method to provide more specific error information.")
+                        log_backend_message(f"FRONTEND_LOG: 💡 Recommendation: Try a different input or contact the space owner about enabling detailed error reporting.")
+                        
+                        # Add timestamp for debugging
+                        import datetime
+                        timestamp = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+                        log_backend_message(f"FRONTEND_LOG: 🕒 Error occurred at (UTC): {timestamp}")
+                        
+                        log_backend_message(f"ResultView: Providing friendly error message: {friendly_message}")
+                        JOBS.pop(job_id, None)
+                        return Response({
+                            "status": "error", 
+                            "error": friendly_message,
+                            "original_error": error_message,
+                            "logs": BACKEND_LOGS.copy()
+                        }, status=status.HTTP_400_BAD_REQUEST)
+                    else:
+                        # For other AppErrors, forward the original message but also log for frontend
+                        log_backend_message(f"FRONTEND_LOG: ⚠️ Error details: {error_message}")
+                        JOBS.pop(job_id, None)
+                        return Response({
+                            "status": "error", 
+                            "error": error_message,
+                            "logs": BACKEND_LOGS.copy()
+                        }, status=status.HTTP_400_BAD_REQUEST)
+                        
+                except Exception as e:
+                    # Handle other types of exceptions
+                    log_backend_error(f"ResultView: Error getting result for job {job_id}: {e}", exc_info=True)
+                    log_backend_message(f"FRONTEND_LOG: ❌ Unexpected error: {str(e)}")
+                    JOBS.pop(job_id, None)
+                    return Response({
+                        "status": "error", 
+                        "error": f"Error processing result: {str(e)}",
+                        "logs": BACKEND_LOGS.copy()
+                    }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
             elif status_name in ["cancelled", "failed"]:
                 log_backend_message(f"ResultView: Job {job_id} ended with terminal status: {status_name}")
+                log_backend_message(f"FRONTEND_LOG: ⚠️ Job {status_name}: The process was terminated before completion.")
                 JOBS.pop(job_id, None)
                 return Response({"status": status_name, "error": f"Job ended with status: {status_name}"}, status=status.HTTP_200_OK)
 
@@ -241,5 +320,6 @@ class ResultView(APIView):
 
         except Exception as e:
             log_backend_error(f"ResultView: Error processing job {job_id}: {e}", exc_info=True)
+            log_backend_message(f"FRONTEND_LOG: ❌ Job processing error: {str(e)}")
             JOBS.pop(job_id, None)
             return Response({"status": "error", "error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
