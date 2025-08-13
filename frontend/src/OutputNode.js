@@ -1,18 +1,12 @@
-import React, { useEffect } from 'react';
-import { Handle, Position, useUpdateNodeInternals } from 'reactflow';
+import React from 'react';
+import { Handle, Position } from 'reactflow';
 import './OutputNode.css';
 
-const OutputNode = ({ data, isConnectable, id }) => {
+const OutputNode = ({ data, isConnectable }) => {
   const { connectedType, label, result } = data;
-  const updateNodeInternals = useUpdateNodeInternals();
 
   // Log the props received by the component for debugging
   console.log(`[OutputNode: ${label}] Received data:`, data);
-
-  // Make sure node internals update when result changes
-  useEffect(() => {
-    updateNodeInternals(id);
-  }, [result, id, updateNodeInternals]);
 
   // Function to download the output content
   const downloadOutput = () => {
@@ -181,17 +175,7 @@ const OutputNode = ({ data, isConnectable, id }) => {
     </svg>
   );
 
-  // Reuse icon (simple SVG)
-  const ReusableIcon = () => (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <path d="M17 2L21 6L17 10" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-      <path d="M3 11V9C3 7.89543 3.89543 7 5 7H21" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-      <path d="M7 22L3 18L7 14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-      <path d="M21 13V15C21 16.1046 20.1046 17 19 17H3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-    </svg>
-  );
-
-  // Get the correct data type for the source handle
+  // Get the output type for the handle
   const getOutputDataType = () => {
     switch (connectedType) {
       case 'textbox':
@@ -213,7 +197,7 @@ const OutputNode = ({ data, isConnectable, id }) => {
   };
 
   return (
-    <div className={`output-node ${data.status || ''}`}>
+    <div className={`output-node ${data.status || ''} ${data.isSource ? 'is-source' : ''}`}>
       <Handle
         type="target"
         position={Position.Left}
@@ -223,15 +207,9 @@ const OutputNode = ({ data, isConnectable, id }) => {
       <div className="output-node-header">
         <strong>{label || 'Output'}</strong>
         {data.status && <span className="node-status">{data.status}</span>}
-        {result !== null && result !== undefined && (
-          <span className="reusable-indicator" title="This output can be connected to other nodes">
-            <ReusableIcon />
-          </span>
-        )}
+        {data.isSource && <span className="source-indicator">→ Source</span>}
       </div>
       {renderContent()}
-      
-      {/* Action buttons */}
       {result !== null && result !== undefined && (
         <div className="output-actions">
           <button 
@@ -243,15 +221,12 @@ const OutputNode = ({ data, isConnectable, id }) => {
           </button>
         </div>
       )}
-      
-      {/* Source handle with data type and result */}
       <Handle
         type="source"
         position={Position.Right}
         id="source-result"
         isConnectable={isConnectable}
         data-type={getOutputDataType()}
-        data-result={typeof result === 'object' ? JSON.stringify(result) : String(result || '')}
       />
     </div>
   );
