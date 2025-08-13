@@ -76,3 +76,38 @@
   border-radius: 3px;
   background: rgba(0,0,0,0.1);
 }
+/* Add these styles to your existing OutputNode.css file */
+
+.download-button {
+  background-color: #1a73e8;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  padding: 6px 12px;
+  margin-top: 10px;
+  cursor: pointer;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.2s;
+}
+
+.download-button:hover {
+  background-color: #0d5bdd;
+}
+
+.download-button:disabled {
+  background-color: #cccccc;
+  cursor: not-allowed;
+}
+
+.download-button svg {
+  margin-right: 5px;
+}
+
+.output-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 15px 10px 15px;
+}
