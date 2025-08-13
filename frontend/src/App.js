@@ -61,16 +61,38 @@ function App() {
         const sourceOutput = sourceNode.data.outputs.find(o => String(o.id) === sourceCompId);
         
         if (sourceOutput) {
-          const newEdge = { ...params, animated: true, type: 'smoothstep' };
+          // Get selected JSON path if this is a JSON output
+          const isJsonOutput = sourceOutput.type.toLowerCase() === 'json';
+          const jsonPath = isJsonOutput ? sourceNode.data.jsonPaths?.[sourceCompId] : null;
+          
+          const newEdge = { 
+            ...params, 
+            animated: true, 
+            type: 'smoothstep',
+            data: isJsonOutput ? { jsonPath } : undefined 
+          };
+          
           setEdges((eds) => addEdge(newEdge, eds));
           setNodes((nds) =>
             nds.map((node) => 
               node.id === target 
-                ? { ...node, data: { ...node.data, connectedType: sourceOutput.type, label: `Result: ${sourceOutput.label}` } } 
+                ? { 
+                    ...node, 
+                    data: { 
+                      ...node.data, 
+                      connectedType: sourceOutput.type, 
+                      label: `Result: ${sourceOutput.label}${jsonPath ? ` (${jsonPath})` : ''}` 
+                    } 
+                  } 
                 : node
             )
           );
-          addLog(`Connected ${sourceNode.data.label}'s output to Output Node.`, 'SUCCESS');
+          
+          const logMsg = isJsonOutput && jsonPath 
+            ? `Connected ${sourceNode.data.label}'s output to Output Node using JSON path: ${jsonPath}`
+            : `Connected ${sourceNode.data.label}'s output to Output Node.`;
+          
+          addLog(logMsg, 'SUCCESS');
         }
         return;
       }
@@ -106,7 +128,17 @@ function App() {
         const targetInput = targetNode.data.inputs.find(i => String(i.id) === targetCompId);
 
         if (sourceOutput && targetInput && sourceOutput.type === targetInput.type) {
-          const newEdge = { ...params, animated: true, type: 'smoothstep' };
+          // Get selected JSON path if this is a JSON output
+          const isJsonOutput = sourceOutput.type.toLowerCase() === 'json';
+          const jsonPath = isJsonOutput ? sourceNode.data.jsonPaths?.[sourceCompId] : null;
+          
+          const newEdge = { 
+            ...params, 
+            animated: true, 
+            type: 'smoothstep',
+            data: isJsonOutput ? { jsonPath } : undefined 
+          };
+          
           setEdges((eds) => addEdge(newEdge, eds));
           setNodes((nds) =>
             nds.map((node) => {
@@ -117,7 +149,12 @@ function App() {
               return node;
             })
           );
-          addLog(`Connected ${sourceNode.data.label} to ${targetNode.data.label}.`, 'SUCCESS');
+          
+          const logMsg = isJsonOutput && jsonPath 
+            ? `Connected ${sourceNode.data.label} to ${targetNode.data.label} using JSON path: ${jsonPath}`
+            : `Connected ${sourceNode.data.label} to ${targetNode.data.label}.`;
+            
+          addLog(logMsg, 'SUCCESS');
         } else {
           addLog(`Connection failed: Incompatible types between ${sourceOutput?.type} and ${targetInput?.type}.`, 'WARN');
         }
@@ -158,6 +195,7 @@ function App() {
               connections: { targets: [] }, 
               status: null,
               result: null,
+              jsonPaths: {}, // Reset JSON path selections on endpoint change
             };
             return { ...node, data: newData };
           }
@@ -166,6 +204,32 @@ function App() {
       })
     );
     setEdges((eds) => eds.filter(edge => edge.target !== nodeId));
+  }, [addLog, setNodes, setEdges]);
+
+  // Handle JSON path selection changes
+  const handleOutputPathChange = useCallback((nodeId, outputId, path) => {
+    setNodes((nds) =>
+      nds.map((node) => {
+        if (node.id === nodeId) {
+          // Store the selected path in the node data
+          const jsonPaths = { ...(node.data.jsonPaths || {}), [outputId]: path };
+          addLog(`[${node.data.label}] Set JSON path for output ${outputId} to: ${path}`, 'INFO');
+          
+          // Update the edges that use this output
+          setEdges((eds) => 
+            eds.map(edge => {
+              if (edge.source === nodeId && edge.sourceHandle === `output-${outputId}`) {
+                return { ...edge, data: { ...edge.data, jsonPath: path } };
+              }
+              return edge;
+            })
+          );
+          
+          return { ...node, data: { ...node.data, jsonPaths } };
+        }
+        return node;
+      })
+    );
   }, [addLog, setNodes, setEdges]);
 
   const getSpaceDetails = async (nodeIdToReplace, spaceId) => {
@@ -191,6 +255,8 @@ function App() {
             connections: { targets: [] },
             endpoints: endpoints,
             onEndpointChange: handleEndpointChange,
+            onOutputPathChange: handleOutputPathChange, // Add the new callback
+            jsonPaths: {}, // Initialize empty JSON paths
           },
         };
         setNodes((nds) => nds.map((node) => (node.id === nodeIdToReplace ? loadedNode : node)));
@@ -249,21 +315,31 @@ function App() {
     poll();
   };
 
+  // Helper function to get a value from a JSON object using a path string
+  const getValueByJsonPath = (obj, path) => {
+    if (!path || path === '(entire object)') return obj;
+    
+    return path.split('.').reduce((prev, curr) => {
+      return prev && prev[curr] !== undefined ? prev[curr] : undefined;
+    }, obj);
+  };
+
   const processNextNodes = async (currentNodeId, executionResults, nodesMap) => {
     const adj = new Map(nodes.map(n => [n.id, []]));
     edges.forEach(edge => {
       if (!adj.has(edge.source)) adj.set(edge.source, []);
-      adj.get(edge.source).push(edge.target);
+      adj.get(edge.source).push({ nodeId: edge.target, edge });
     });
 
-    const nextNodeIds = adj.get(currentNodeId) || [];
-    addLog(`Processing next nodes for '${nodesMap.get(currentNodeId).data.label || currentNodeId}': ${nextNodeIds.length} found.`);
-    for (const nextNodeId of nextNodeIds) {
-      await executeNode(nodesMap.get(nextNodeId), executionResults, nodesMap);
+    const nextConnections = adj.get(currentNodeId) || [];
+    addLog(`Processing next nodes for '${nodesMap.get(currentNodeId).data.label || currentNodeId}': ${nextConnections.length} found.`);
+    
+    for (const { nodeId, edge } of nextConnections) {
+      await executeNode(nodesMap.get(nodeId), executionResults, nodesMap, edge);
     }
   };
 
-  const executeNode = async (node, executionResults, nodesMap) => {
+  const executeNode = async (node, executionResults, nodesMap, incomingEdge = null) => {
     if (!node || executionResults.has(node.id)) return;
 
     addLog(`Executing node: ${node.data.label || node.type} (ID: ${node.id})`);
@@ -287,8 +363,20 @@ function App() {
             if (sourceNode && sourceResult !== undefined) {
               let value;
               if (sourceNode.type === 'custom') {
-                const outputIndex = sourceNode.data.outputs.findIndex(o => `output-${o.id}` === incomingEdge.sourceHandle);
-                value = Array.isArray(sourceResult) ? sourceResult[outputIndex] : sourceResult;
+                const outputId = incomingEdge.sourceHandle.replace('output-', '');
+                let outputValue = Array.isArray(sourceResult) ? sourceResult[sourceNode.data.outputs.findIndex(o => String(o.id) === outputId)] : sourceResult;
+                
+                // Check if this is a JSON type with a path selection
+                const output = sourceNode.data.outputs.find(o => String(o.id) === outputId);
+                const isJsonOutput = output && output.type.toLowerCase() === 'json';
+                const jsonPath = incomingEdge.data?.jsonPath;
+                
+                if (isJsonOutput && jsonPath && typeof outputValue === 'object') {
+                  outputValue = getValueByJsonPath(outputValue, jsonPath);
+                  addLog(`[${node.data.label}] Using JSON path '${jsonPath}' to extract from input '${input.label}'`);
+                }
+                
+                value = outputValue;
                 addLog(`[${node.data.label}] Input '${input.label}' from Custom Node, using value: ${JSON.stringify(value)}`);
               } else if (sourceNode.type === 'outputNode') {
                 value = sourceResult;
@@ -359,9 +447,22 @@ function App() {
          if (incomingEdge) {
            const sourceNode = nodesMap.get(incomingEdge.source);
            if (sourceNode && sourceNode.type === 'custom') {
-             const finalResult = executionResults.get(incomingEdge.source);
-             const outputIndex = sourceNode.data.outputs.findIndex(o => `output-${o.id}` === incomingEdge.sourceHandle);
-             const displayResult = Array.isArray(finalResult) ? finalResult[outputIndex] : finalResult;
+             const outputId = incomingEdge.sourceHandle.replace('output-', '');
+             const sourceResult = executionResults.get(incomingEdge.source);
+             let displayResult = Array.isArray(sourceResult) 
+               ? sourceResult[sourceNode.data.outputs.findIndex(o => `output-${o.id}` === incomingEdge.sourceHandle)] 
+               : sourceResult;
+             
+             // Check if this is a JSON type with a path selection
+             const output = sourceNode.data.outputs.find(o => String(o.id) === outputId);
+             const isJsonOutput = output && output.type.toLowerCase() === 'json';
+             const jsonPath = incomingEdge.data?.jsonPath;
+             
+             if (isJsonOutput && jsonPath && typeof displayResult === 'object') {
+               displayResult = getValueByJsonPath(displayResult, jsonPath);
+               addLog(`[OutputNode] Using JSON path '${jsonPath}' to extract result`);
+             }
+             
              addLog(`[OutputNode] Displaying result: ${JSON.stringify(displayResult)}`, 'SUCCESS');
              setNodes(nds => nds.map(n => n.id === node.id ? { ...n, data: { ...n.data, status: 'success', result: displayResult } } : n));
            }
