@@ -17,7 +17,10 @@ function getCookie(name) {
   return cookieValue;
 }
 
-const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || '/api';
+const runtimeDefaultBase = (typeof window !== 'undefined' && window.location && window.location.port === '3000')
+  ? 'http://127.0.0.1:8000/api'
+  : '/api';
+const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || runtimeDefaultBase;
 
 const api = axios.create({
   baseURL: API_BASE_URL,
