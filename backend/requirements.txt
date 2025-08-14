@@ -2,3 +2,5 @@ django
 djangorestframework
 django-cors-headers
 gradio_client
+whitenoise
+gunicorn

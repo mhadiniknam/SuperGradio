@@ -17,8 +17,10 @@ function getCookie(name) {
   return cookieValue;
 }
 
+const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || '/api';
+
 const api = axios.create({
-  baseURL: 'http://localhost:8000/api', // Your Django API base URL
+  baseURL: API_BASE_URL,
   withCredentials: true, // This is crucial for sending session cookies
 });
 
