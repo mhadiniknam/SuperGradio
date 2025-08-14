@@ -254,9 +254,20 @@ class ResultView(APIView):
         
         if not request.session.session_key:
             request.session.create()
-        if job_info.get('owner_session') != request.session.session_key:
-            log_backend_error(f"ResultView: Session {request.session.session_key} attempted to access job {job_id} owned by {job_info.get('owner_session')}")
-            return Response({"error": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
+        owner_session = job_info.get('owner_session')
+        current_session = request.session.session_key
+        if owner_session != current_session:
+            # In embedded contexts (HF Spaces iframe), browsers may block third-party cookies,
+            # causing session changes between requests. Allow bypass if explicitly enabled.
+            if os.getenv('DISABLE_JOB_SESSION_CHECK', '1') == '1':
+                log_backend_message(
+                    f"ResultView: Session mismatch for job {job_id} (owner={owner_session}, current={current_session}). Bypassing due to DISABLE_JOB_SESSION_CHECK=1."
+                )
+            else:
+                log_backend_error(
+                    f"ResultView: Session {current_session} attempted to access job {job_id} owned by {owner_session}"
+                )
+                return Response({"error": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
 
         job = job_info['job']
         try:

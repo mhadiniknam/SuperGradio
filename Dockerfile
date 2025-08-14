@@ -44,6 +44,7 @@ ENV DJANGO_DEBUG=False \
     DJANGO_DB_PATH=/data/db.sqlite3 \
     DJANGO_MEDIA_ROOT=/data/media \
     DJANGO_UPLOADS_ROOT=/data/uploads \
+    DISABLE_JOB_SESSION_CHECK=1 \
     PORT=7860
 
 EXPOSE 7860
