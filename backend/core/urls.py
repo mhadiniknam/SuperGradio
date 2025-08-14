@@ -19,10 +19,14 @@ from django.urls import path, include, re_path
 from django.conf import settings
 from django.conf.urls.static import static
 from django.views.generic import TemplateView
+from django.views.static import serve as static_serve
 
 urlpatterns = [
     path('super-secret-admin-path/', admin.site.urls),
     path('api/', include('api.urls')),
+    # Serve CRA root-level build assets
+    re_path(r'^(?P<path>(favicon\\.ico|manifest\\.json|logo\\.jpeg))$',
+            lambda request, path: static_serve(request, path, document_root=str(settings.BASE_DIR.parent / 'frontend' / 'build'))),
     # Catch-all to serve React SPA
     re_path(r'^(?!api/).*$', TemplateView.as_view(template_name='index.html')),
 ]

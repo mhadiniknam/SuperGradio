@@ -139,7 +139,9 @@ class PredictView(APIView):
                 client = CLIENT_CACHE[space_id]
             else:
                 log_backend_message(f"PredictView: Initializing new Gradio client for space: {space_id}")
-                client = Client(space_id, httpx_kwargs={"timeout": 1000},verbose=True)
+                # Use HF_TOKEN from environment if available for gated/private spaces
+                hf_token = os.getenv("HF_TOKEN")
+                client = Client(space_id, hf_token=hf_token, httpx_kwargs={"timeout": 1000}, verbose=True)
                 CLIENT_CACHE[space_id] = client
                 log_backend_message(f"PredictView: New client for {space_id} cached.")
             
