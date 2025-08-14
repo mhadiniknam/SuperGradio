@@ -107,7 +107,8 @@ WSGI_APPLICATION = 'core.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+        # Place SQLite DB on a writable volume in HF Spaces
+        'NAME': os.environ.get('DJANGO_DB_PATH', str(Path('/data') / 'db.sqlite3')),
     }
 }
 
@@ -154,7 +155,8 @@ STATICFILES_DIRS = [
 
 # Media files
 MEDIA_URL = '/media/'
-MEDIA_ROOT = BASE_DIR / 'media'
+# Store media on /data which is writable in HF Spaces
+MEDIA_ROOT = Path(os.environ.get('DJANGO_MEDIA_ROOT', str(Path('/data') / 'media')))
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field

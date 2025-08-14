@@ -34,13 +34,15 @@ RUN pip install --no-cache-dir --upgrade pip \
 
 # Collect static
 ENV DJANGO_SETTINGS_MODULE=core.settings
-RUN python manage.py collectstatic --noinput
+RUN mkdir -p /data/media && chmod -R 777 /data && python manage.py collectstatic --noinput
 
 # Runtime env
 ENV DJANGO_DEBUG=False \
     DJANGO_ALLOWED_HOSTS=.hf.space,localhost,127.0.0.1 \
     DJANGO_CSRF_TRUSTED_ORIGINS=https://*.hf.space \
     DJANGO_CORS_ALLOWED_ORIGINS= \
+    DJANGO_DB_PATH=/data/db.sqlite3 \
+    DJANGO_MEDIA_ROOT=/data/media \
     PORT=7860
 
 EXPOSE 7860
