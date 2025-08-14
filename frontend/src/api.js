@@ -22,13 +22,21 @@ const api = axios.create({
   withCredentials: true, // This is crucial for sending session cookies
 });
 
-// Add a request interceptor to include the CSRF token
+// Add a request interceptor to include both CSRF token and Huggingface token
 api.interceptors.request.use(
   (config) => {
-    const token = getCookie('csrftoken');
-    if (token) {
-      config.headers['X-CSRFToken'] = token;
+    // Add CSRF token
+    const csrfToken = getCookie('csrftoken');
+    if (csrfToken) {
+      config.headers['X-CSRFToken'] = csrfToken;
     }
+    
+    // Add Huggingface token if available
+    const hfToken = localStorage.getItem('huggingfaceToken');
+    if (hfToken) {
+      config.headers['Authorization'] = `Bearer ${hfToken}`;
+    }
+    
     return config;
   },
   (error) => {

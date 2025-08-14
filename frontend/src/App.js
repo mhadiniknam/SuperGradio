@@ -14,6 +14,8 @@ import OutputNode from './OutputNode';
 import RunNode from './RunNode';
 import LogPanel from './LogPanel';
 import { LogContext } from './LogContext';
+import { HuggingfaceTokenProvider } from './HuggingfaceTokenContext';
+import TokenInput from './TokenInput';
 
 import 'reactflow/dist/style.css';
 import './CustomNode.css';
@@ -21,6 +23,7 @@ import './InputNode.css';
 import './OutputNode.css';
 import './RunNode.css';
 import './LogPanel.css';
+import './TokenInput.css';
 
 export const WorkflowContext = createContext();
 
@@ -651,32 +654,35 @@ function App() {
   };
 
   return (
-    <div style={{ height: '100vh', width: '100vw', display: 'flex', flexDirection: 'column' }}>
-      <div style={{ padding: '10px', borderBottom: '1px solid #eee', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
-        <div>
-          <button onClick={() => addNode('run')}>+ Add Run Node</button>
-          <button onClick={() => addNode('input')}>+ Add Space Node</button>
-          <button onClick={() => addNode('output')}>+ Add Output Node</button>
+    <HuggingfaceTokenProvider>
+      <div style={{ height: '100vh', width: '100vw', display: 'flex', flexDirection: 'column' }}>
+        <div style={{ padding: '10px', borderBottom: '1px solid #eee', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
+          <div>
+            <button onClick={() => addNode('run')}>+ Add Run Node</button>
+            <button onClick={() => addNode('input')}>+ Add Space Node</button>
+            <button onClick={() => addNode('output')}>+ Add Output Node</button>
+          </div>
+          <TokenInput />
         </div>
+        <div style={{ flexGrow: 1, position: 'relative' }}>
+          <WorkflowContext.Provider value={{ handleRun, handleRunFromNode, isRunning }}>
+            <ReactFlow
+              nodes={nodes}
+              edges={edges}
+              onNodesChange={onNodesChange}
+              onEdgesChange={onEdgesChange}
+              onConnect={onConnect}
+              nodeTypes={nodeTypes}
+            >
+              <Controls />
+              <MiniMap />
+              <Background variant="dots" gap={12} size={1} />
+            </ReactFlow>
+          </WorkflowContext.Provider>
+        </div>
+        <LogPanel />
       </div>
-      <div style={{ flexGrow: 1, position: 'relative' }}>
-        <WorkflowContext.Provider value={{ handleRun, handleRunFromNode, isRunning }}>
-          <ReactFlow
-            nodes={nodes}
-            edges={edges}
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
-            onConnect={onConnect}
-            nodeTypes={nodeTypes}
-          >
-            <Controls />
-            <MiniMap />
-            <Background variant="dots" gap={12} size={1} />
-          </ReactFlow>
-        </WorkflowContext.Provider>
-      </div>
-      <LogPanel />
-    </div>
+    </HuggingfaceTokenProvider>
   );
 }
 
