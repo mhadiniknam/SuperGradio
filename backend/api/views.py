@@ -70,7 +70,9 @@ class FileUploadView(APIView):
             return Response({"error": "File too large"}, status=status.HTTP_400_BAD_REQUEST)
 
         # Store uploads outside of STATIC/MEDIA served paths, under per-user directory
-        upload_dir = os.path.join(settings.BASE_DIR, 'uploads', user_id)
+        # Use a writable uploads dir under /data
+        upload_root = getattr(settings, 'UPLOADS_ROOT', settings.BASE_DIR / 'uploads')
+        upload_dir = os.path.join(str(upload_root), user_id)
         os.makedirs(upload_dir, exist_ok=True)
         
         fs = FileSystemStorage(location=upload_dir)
