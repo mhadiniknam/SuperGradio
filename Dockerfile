@@ -3,7 +3,8 @@
 FROM node:20-slim AS frontend_builder
 WORKDIR /app/frontend
 COPY frontend/package*.json ./
-RUN npm ci --no-audit --fund=false
+# Prefer reproducible installs; if lock is out of sync, fall back to install
+RUN npm ci --no-audit --fund=false || npm install --no-audit --fund=false
 COPY frontend/ .
 RUN npm run build
 
