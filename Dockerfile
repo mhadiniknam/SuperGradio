@@ -34,7 +34,7 @@ RUN pip install --no-cache-dir --upgrade pip \
 
 # Collect static
 ENV DJANGO_SETTINGS_MODULE=core.settings
-RUN mkdir -p /data/media && chmod -R 777 /data && python manage.py collectstatic --noinput
+RUN mkdir -p /data/media /data/uploads && chmod -R 777 /data && python manage.py collectstatic --noinput
 
 # Runtime env
 ENV DJANGO_DEBUG=False \
@@ -43,6 +43,7 @@ ENV DJANGO_DEBUG=False \
     DJANGO_CORS_ALLOWED_ORIGINS= \
     DJANGO_DB_PATH=/data/db.sqlite3 \
     DJANGO_MEDIA_ROOT=/data/media \
+    DJANGO_UPLOADS_ROOT=/data/uploads \
     PORT=7860
 
 EXPOSE 7860

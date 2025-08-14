@@ -71,9 +71,15 @@ class FileUploadView(APIView):
 
         # Store uploads outside of STATIC/MEDIA served paths, under per-user directory
         # Use a writable uploads dir under /data
-        upload_root = getattr(settings, 'UPLOADS_ROOT', settings.BASE_DIR / 'uploads')
-        upload_dir = os.path.join(str(upload_root), user_id)
-        os.makedirs(upload_dir, exist_ok=True)
+        upload_root = os.getenv('DJANGO_UPLOADS_ROOT', str(getattr(settings, 'UPLOADS_ROOT', settings.BASE_DIR / 'uploads')))
+        upload_dir = os.path.join(upload_root, user_id)
+        try:
+            os.makedirs(upload_dir, exist_ok=True)
+        except PermissionError:
+            # Fallback to /data/uploads if root filesystem is read-only (HF Spaces)
+            upload_root = '/data/uploads'
+            upload_dir = os.path.join(upload_root, user_id)
+            os.makedirs(upload_dir, exist_ok=True)
         
         fs = FileSystemStorage(location=upload_dir)
         try:
