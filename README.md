@@ -1,3 +1,14 @@
+---
+title: SuperGradio
+emoji: 🧩
+colorFrom: purple
+colorTo: indigo
+sdk: docker
+app_port: 7860
+pinned: false
+license: mit
+---
+
 <div align="center">
   <img src="logo.jpeg" alt="SuperGradio Logo" width="200"/>
   <h1>SuperGradio</h1>
