@@ -12,6 +12,7 @@ from rest_framework.response import Response
 from rest_framework import status, permissions
 from .gradio_helpers import get_space_details
 from gradio_client import Client, exceptions, file as gradio_file
+import time
 
 # In-memory log storage for debugging
 BACKEND_LOGS = []
@@ -41,6 +42,9 @@ class BackendLogView(APIView):
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
 JOBS = {}
+# Short-lived cache for completed results to tolerate trailing polls from the frontend
+COMPLETED_RESULTS = {}
+COMPLETED_TTL_SECONDS = 30
 CLIENT_CACHE = {}
 
 class FileUploadView(APIView):
@@ -247,10 +251,24 @@ class ResultView(APIView):
 
     def get(self, request, job_id, *args, **kwargs):
         log_backend_message(f"ResultView: Received result request for job_id: {job_id}")
+        # Opportunistic cleanup of expired completed entries
+        now_ts = time.time()
+        for key, value in list(COMPLETED_RESULTS.items()):
+            if value.get('expiry', 0) <= now_ts:
+                COMPLETED_RESULTS.pop(key, None)
+
         job_info = JOBS.get(job_id)
         if job_info is None:
-            log_backend_error(f"ResultView: Job with ID {job_id} not found.")
-            return Response({"error": "Job not found"}, status=status.HTTP_404_NOT_FOUND)
+            completed_entry = COMPLETED_RESULTS.get(job_id)
+            if completed_entry and completed_entry.get('expiry', 0) > now_ts:
+                log_backend_message(f"ResultView: Serving cached completed result for job {job_id}.")
+                return Response({
+                    "status": "completed",
+                    "result": completed_entry.get('result'),
+                    "logs": []
+                }, status=status.HTTP_200_OK)
+            log_backend_message(f"ResultView: Job with ID {job_id} not found (likely already completed and evicted).")
+            return Response({"status": "not_found"}, status=status.HTTP_200_OK)
         
         if not request.session.session_key:
             request.session.create()
@@ -298,6 +316,8 @@ class ResultView(APIView):
                     BACKEND_LOGS.clear()
 
                     log_backend_message(f"ResultView: Final processed result for job {job_id}: {final_result}")
+                    # Cache the result briefly to absorb trailing polls
+                    COMPLETED_RESULTS[job_id] = {"result": final_result, "expiry": time.time() + COMPLETED_TTL_SECONDS}
                     return Response({
                         "status": "completed", 
                         "result": final_result,
