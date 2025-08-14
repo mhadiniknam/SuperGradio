@@ -271,7 +271,12 @@ class ResultView(APIView):
 
         job = job_info['job']
         try:
-            status_name = job.status().code.name.lower()
+            try:
+                status_name = job.status().code.name.lower()
+            except Exception:
+                # If the client discarded the job (e.g., remote space returned 404 on queue),
+                # treat as finished to force a result fetch attempt which surfaces the error.
+                status_name = "finished"
             log_backend_message(f"ResultView: Job {job_id} status is '{status_name}'.")
             
             if status_name == "finished":

@@ -50,6 +50,6 @@ ENV DJANGO_DEBUG=False \
 EXPOSE 7860
 
 # Run DB migrations at container start, then start gunicorn
-CMD ["sh", "-c", "python manage.py migrate --noinput && gunicorn core.wsgi:application --bind 0.0.0.0:${PORT} --workers 2 --threads 4 --timeout 120"]
+CMD ["sh", "-c", "python manage.py migrate --noinput && gunicorn core.wsgi:application --bind 0.0.0.0:${PORT} --workers 1 --threads 4 --timeout 120"]
 
 
