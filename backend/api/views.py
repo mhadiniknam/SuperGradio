@@ -6,6 +6,7 @@ import pathlib
 from urllib.parse import urlparse
 from django.conf import settings
 from django.core.files.storage import FileSystemStorage
+from django.core.exceptions import SuspiciousFileOperation
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status, permissions
@@ -28,9 +29,11 @@ def log_backend_error(message, exc_info=False):
 
 class BackendLogView(APIView):
     """An endpoint to fetch and clear backend logs for debugging."""
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.AllowAny]
 
     def get(self, request, *args, **kwargs):
+        if not settings.DEBUG:
+            return Response({"error": "Logs are disabled in production"}, status=status.HTTP_403_FORBIDDEN)
         logs = BACKEND_LOGS.copy()
         BACKEND_LOGS.clear()
         return Response({"logs": logs})
@@ -41,7 +44,7 @@ JOBS = {}
 CLIENT_CACHE = {}
 
 class FileUploadView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.AllowAny]
 
     def post(self, request, *args, **kwargs):
         log_backend_message("FileUploadView: Received file upload request.")
@@ -50,20 +53,39 @@ class FileUploadView(APIView):
             log_backend_error("FileUploadView: No file provided in the request.")
             return Response({"error": "File not provided"}, status=status.HTTP_400_BAD_REQUEST)
 
-        user_id = str(request.user.id)
+        if not request.session.session_key:
+            request.session.create()
+        user_id = request.session.session_key or 'anonymous'
         log_backend_message(f"FileUploadView: Upload initiated by user_id: {user_id}")
+        # Validate filename and content type
+        allowed_extensions = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.txt', '.csv', '.json', '.pdf'}
+        extension = os.path.splitext(file_obj.name)[1].lower()
+        if extension not in allowed_extensions:
+            log_backend_error(f"FileUploadView: Disallowed file extension: {extension}")
+            return Response({"error": "Unsupported file type"}, status=status.HTTP_400_BAD_REQUEST)
+
+        max_size_bytes = 10 * 1024 * 1024  # 10 MB
+        if file_obj.size and file_obj.size > max_size_bytes:
+            log_backend_error("FileUploadView: Uploaded file exceeds size limit")
+            return Response({"error": "File too large"}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Store uploads outside of STATIC/MEDIA served paths, under per-user directory
         upload_dir = os.path.join(settings.BASE_DIR, 'uploads', user_id)
         os.makedirs(upload_dir, exist_ok=True)
         
         fs = FileSystemStorage(location=upload_dir)
-        filename = fs.save(file_obj.name, file_obj)
+        try:
+            filename = fs.save(file_obj.name, file_obj)
+        except (SuspiciousFileOperation, OSError) as e:
+            log_backend_error(f"FileUploadView: Failed to save file securely: {e}")
+            return Response({"error": "Invalid filename"}, status=status.HTTP_400_BAD_REQUEST)
         file_path = fs.path(filename)
         
         log_backend_message(f"FileUploadView: File '{filename}' saved to '{file_path}'.")
         return Response({"path": file_path}, status=status.HTTP_201_CREATED)
 
 class GradioView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.AllowAny]
 
     def get(self, request, *args, **kwargs):
         log_backend_message("GradioView: Received request to fetch space details.")
@@ -97,7 +119,7 @@ class GradioView(APIView):
             return Response({"error": error_str}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 class PredictView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.AllowAny]
 
     def post(self, request, *args, **kwargs):
         BACKEND_LOGS.clear() # Clear logs for new run
@@ -145,7 +167,9 @@ class PredictView(APIView):
             job_id = str(uuid.uuid4())
             # Store input types for better error reporting
             input_types = [type(inp).__name__ for inp in inputs]
-            JOBS[job_id] = {'job': job, 'user': request.user, 'input_types': input_types}
+            if not request.session.session_key:
+                request.session.create()
+            JOBS[job_id] = {'job': job, 'owner_session': request.session.session_key, 'input_types': input_types}
             log_backend_message(f"PredictView: Job submitted with temporary ID: {job_id}")
             return Response({"job_id": job_id}, status=status.HTTP_202_ACCEPTED)
         except Exception as e:
@@ -153,7 +177,7 @@ class PredictView(APIView):
             return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 class ResultView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.AllowAny]
 
     def _process_result(self, result, request):
         log_backend_message(f"ResultView._process_result: Processing item. Type: {type(result)}. Value: {result}")
@@ -174,7 +198,9 @@ class ResultView(APIView):
                     log_backend_message(f"ResultView._process_result: '{result}' does not contain a path separator. Assuming it's a regular string.")
                     return result
 
-                user_id = str(request.user.id)
+                if not request.session.session_key:
+                    request.session.create()
+                user_id = request.session.session_key or 'anonymous'
                 user_media_dir = os.path.join(settings.MEDIA_ROOT, user_id)
                 
                 if not os.path.exists(user_media_dir):
@@ -216,8 +242,10 @@ class ResultView(APIView):
             log_backend_error(f"ResultView: Job with ID {job_id} not found.")
             return Response({"error": "Job not found"}, status=status.HTTP_404_NOT_FOUND)
         
-        if job_info['user'] != request.user:
-            log_backend_error(f"ResultView: User {request.user} attempted to access job {job_id} owned by {job_info['user']}")
+        if not request.session.session_key:
+            request.session.create()
+        if job_info.get('owner_session') != request.session.session_key:
+            log_backend_error(f"ResultView: Session {request.session.session_key} attempted to access job {job_id} owned by {job_info.get('owner_session')}")
             return Response({"error": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
 
         job = job_info['job']
